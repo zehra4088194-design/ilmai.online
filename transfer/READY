@@ -1,1 +1,1 @@
-E2B persistent workspace source payload: 12 base64 chunks, verified concatenated SHA-256 in import workflow.
+E2B persistent workspace payload: all 12 chunks staged and final chunk checksum repaired. Verify complete SHA-256 before import.
