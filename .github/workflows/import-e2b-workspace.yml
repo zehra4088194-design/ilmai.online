@@ -28,7 +28,7 @@ jobs:
           cat transfer/part-*.b64 | base64 --decode > /tmp/e2b-workspace-push-payload.tar.xz
           printf '%s  %s\n' '4f85a954afd38cf0a8bce4975d30293480577b51423387701ef26636109bd0dd' '/tmp/e2b-workspace-push-payload.tar.xz' | sha256sum --check -
           mkdir -p /tmp/e2b-workspace-payload
-          tar -xJf /tmp/e2b-workspace-payload.tar.xz -C /tmp/e2b-workspace-payload
+          tar -xJf /tmp/e2b-workspace-push-payload.tar.xz -C /tmp/e2b-workspace-payload
           python3 /tmp/e2b-workspace-payload/e2b-workspace-push-package/apply_workspace.py --repo "$GITHUB_WORKSPACE" --source /tmp/e2b-workspace-payload/e2b-workspace-push-package
           rm -rf transfer
           rm -f .github/workflows/import-e2b-workspace.yml
