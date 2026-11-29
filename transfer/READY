@@ -1,1 +1,1 @@
-E2B persistent workspace payload: all 12 chunks staged and final chunk checksum repaired. Verify complete SHA-256 before import.
+E2B persistent workspace payload verified. Import workflow corrected to extract the verified temporary archive.
