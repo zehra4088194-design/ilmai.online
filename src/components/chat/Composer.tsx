@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp, Square, Plus, Paperclip, WandSparkles, Mic, MicOff, PhoneCall, PhoneOff,
-  GraduationCap, Globe, ChevronDown, Loader2, Lock, Unlock, ChevronUp,
+  GraduationCap, Globe, ChevronDown, Loader2, Lock, Unlock, ChevronUp, Terminal as TerminalIcon,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
@@ -16,7 +16,7 @@ export function Composer({
   value, onChange, onSend, onStop, busy, uploading = false, features, onUnavailable, onQuiz,
   attachments = [], onAttachmentsChange, onUploadingChange, placeholder = 'Message Ilm AI…',
   modelSlot, thinking = 'auto', onThinkingChange, onEnhance, enhancing = false,
-  onBuildWebsite, callActive = false, callStatus = 'idle', onToggleCall,
+  onBuildWebsite, onOpenWorkspace, callActive = false, callStatus = 'idle', onToggleCall,
 }: {
   value: string; onChange: (v: string) => void; onSend: () => void; onStop: () => void; busy: boolean;
   uploading?: boolean; features: UserFeature[]; onUnavailable: (f: UserFeature) => void;
@@ -27,6 +27,7 @@ export function Composer({
   onThinkingChange?: (value: 'auto' | 'low' | 'medium' | 'high') => void;
   onEnhance?: () => void; enhancing?: boolean;
   onBuildWebsite?: () => void;
+  onOpenWorkspace?: () => void;
   callActive?: boolean; callStatus?: 'idle'|'listening'|'thinking'|'speaking'; onToggleCall?: () => void;
 }) {
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -186,6 +187,13 @@ export function Composer({
                     className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium hover:bg-muted">
                     <span className="grid h-8 w-8 place-items-center rounded-lg bg-primary/10 text-primary"><GraduationCap className="h-4 w-4" /></span>
                     <span><span className="block">Create a quiz</span><span className="block text-xs text-muted-foreground">Generate questions from a topic</span></span>
+                  </button>
+                )}
+                {onOpenWorkspace && (
+                  <button type="button" onClick={() => { setMenuOpen(false); onOpenWorkspace(); }}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium hover:bg-muted">
+                    <span className="grid h-8 w-8 place-items-center rounded-lg bg-primary/10 text-primary"><TerminalIcon className="h-4 w-4" /></span>
+                    <span><span className="block">AI Workspace</span><span className="block text-xs text-muted-foreground">Open this chat’s persistent Linux workspace</span></span>
                   </button>
                 )}
                 <button type="button" onClick={() => { setMenuOpen(false); onBuildWebsite?.(); }}

@@ -3,7 +3,7 @@ import { adminClient } from '@/lib/supabase/admin';
 
 export type UsageInput = {
   userId: string | null;
-  kind: 'chat' | 'compare' | 'image' | 'image_understanding' | 'video' | 'presentation' | 'test' | 'quiz' | 'suggest' | 'prompt_enhance' | 'conversation_title' | 'compare_summary' | 'website';
+  kind: 'chat' | 'compare' | 'image' | 'image_understanding' | 'video' | 'presentation' | 'test' | 'quiz' | 'suggest' | 'prompt_enhance' | 'conversation_title' | 'compare_summary' | 'website' | 'workspace';
   model?: string | null;
   promptTokens?: number;
   completionTokens?: number;
