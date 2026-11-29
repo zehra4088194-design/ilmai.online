@@ -18,6 +18,7 @@ import { cleanModelName } from '@/lib/provider-meta';
 import { fallbackSuggestions } from '@/lib/suggestions-fallback';
 import { cleanForSpeech, loadVoicePrefs, speak, stopSpeaking } from '@/lib/voice';
 import { WebsiteBuilderDialog } from '@/components/website/WebsiteBuilderDialog';
+import { WorkspacePanel } from '@/components/workspace/WorkspacePanel';
 
 type ServerMsg = { id: string; role: 'user' | 'assistant'; content: string; model: string | null; attachments?: Attachment[]; meta: Msg['meta'] };
 
@@ -39,6 +40,8 @@ export function ChatView() {
   const [sugLoading, setSugLoading] = useState(false);
   const [quizDlg, setQuizDlg] = useState<{ topic?: string; context?: string } | null>(null);
   const [websiteBuilderOpen, setWebsiteBuilderOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [workspaceConversationId, setWorkspaceConversationId] = useState<string | null>(null);
   const [thinking, setThinking] = useState<'auto' | 'low' | 'medium' | 'high'>('auto');
   const [enhancing, setEnhancing] = useState(false);
   const [summaryLoadingTurn, setSummaryLoadingTurn] = useState<string | null>(null);
@@ -392,7 +395,14 @@ export function ChatView() {
             )}
           </>}
           thinking={thinking} onThinkingChange={setThinking} onEnhance={enhancePrompt} enhancing={enhancing}
-          onBuildWebsite={() => setWebsiteBuilderOpen(true)} callActive={callActive} callStatus={callStatus} onToggleCall={toggleVoiceCall}
+          onBuildWebsite={() => setWebsiteBuilderOpen(true)}
+          onOpenWorkspace={featureOn('ai_workspace') ? () => {
+            const conversationId = convRef.current;
+            if (!conversationId) { toast('Send a chat message first to create its workspace.', 'info'); return; }
+            setWorkspaceConversationId(conversationId);
+            setWorkspaceOpen(true);
+          } : undefined}
+          callActive={callActive} callStatus={callStatus} onToggleCall={toggleVoiceCall}
           onUnavailable={(f) => toast(f.state === 'active' ? (f.label + ': this chat action is not available yet.') : (f.label + ' is coming soon'), 'info')} />
         <p className="mt-2 text-center text-[11px] text-muted-foreground">AI can make mistakes. Please double-check important information.</p>
       </div>
@@ -400,6 +410,7 @@ export function ChatView() {
       <QuizDialog open={!!quizDlg} onClose={() => setQuizDlg(null)} conversationId={convRef.current}
         defaultTopic={quizDlg?.topic} context={quizDlg?.context} onCreated={onQuizCreated} key={quizDlg?.topic ?? 'new'} />
       <WebsiteBuilderDialog open={websiteBuilderOpen} onClose={() => setWebsiteBuilderOpen(false)} models={models} preferredModel={selected[0]} />
+      <WorkspacePanel open={workspaceOpen} onClose={() => setWorkspaceOpen(false)} conversationId={workspaceConversationId} model={selected[0] ?? 'auto'} />
     </>
   );
 }

@@ -73,6 +73,42 @@ export const signedGeneratedUploadUrl = (key: string, contentType: string, expir
 export const headObject = (key: string) =>
   client().send(new HeadObjectCommand({ Bucket: env.b2.bucket, Key: key }));
 
+/** Bounded, ETag-pinned private archive read used by per-conversation workspaces. */
+export async function getObjectBytes(key: string, maxBytes: number): Promise<Buffer> {
+  const head = await headObject(key);
+  const size = Number(head.ContentLength ?? -1);
+  if (!Number.isSafeInteger(size) || size < 0 || size > maxBytes)
+    throw new HttpError(413, 'Stored object exceeds the permitted size', 'storage_object_too_large');
+  if (size === 0) return Buffer.alloc(0);
+  if (!head.ETag) throw new HttpError(502, 'Storage did not return an object version', 'storage_version_missing');
+
+  const result = await client().send(new GetObjectCommand({
+    Bucket: env.b2.bucket, Key: key, IfMatch: head.ETag, VersionId: head.VersionId,
+    Range: `bytes=0-${size - 1}`,
+  }));
+  if (!result.Body) throw new HttpError(502, 'Stored object could not be read', 'storage_object_empty');
+  const reader = result.Body.transformToWebStream().getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    if (result.ETag !== head.ETag || result.ContentLength !== size)
+      throw new HttpError(502, 'Stored object changed during download', 'storage_object_changed');
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > size || received > maxBytes)
+        throw new HttpError(413, 'Stored object exceeds the permitted size', 'storage_object_too_large');
+      chunks.push(value);
+    }
+    if (received !== size) throw new HttpError(502, 'Stored object download was incomplete', 'storage_object_incomplete');
+    return Buffer.concat(chunks, received);
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
 /** Bounded, version/ETag-pinned read. Never fetch a caller-supplied URL or buffer an unbounded SDK body. */
 export async function readObject(key: string, expectedSize: number, mime: string, maxBytes: number) {
   const head = await headObject(key);
