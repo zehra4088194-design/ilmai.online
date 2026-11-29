@@ -1,0 +1,62 @@
+name: Import reviewed E2B workspace payload
+
+on:
+  push:
+    branches:
+      - e2b/import-workspace-payload
+    paths:
+      - transfer/READY
+
+permissions:
+  contents: write
+
+jobs:
+  import-and-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout transfer branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify exact archive and apply workspace overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s transfer/READY
+          cat transfer/part-*.b64 | base64 --decode > /tmp/e2b-workspace-push-payload.tar.xz
+          printf '%s  %s\n' '4f85a954afd38cf0a8bce4975d30293480577b51423387701ef26636109bd0dd' '/tmp/e2b-workspace-push-payload.tar.xz' | sha256sum --check -
+          mkdir -p /tmp/e2b-workspace-payload
+          tar -xJf /tmp/e2b-workspace-push-payload.tar.xz -C /tmp/e2b-workspace-payload
+          python3 /tmp/e2b-workspace-payload/e2b-workspace-push-package/apply_workspace.py --repo "$GITHUB_WORKSPACE" --source /tmp/e2b-workspace-payload/e2b-workspace-push-package
+          rm -rf transfer
+          rm -f .github/workflows/import-e2b-workspace.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat(workspace): add persistent per-conversation E2B Linux workspace"
+          git push origin HEAD:refs/heads/feat/e2b-persistent-workspace
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        env:
+          NEXT_PUBLIC_SITE_URL: https://ilmai.online
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+          SUPABASE_SERVICE_ROLE_KEY: test-service-role-key
+          OPENROUTER_API_KEY: test-openrouter-key
+          B2_ENDPOINT: https://s3.example.invalid
+          B2_REGION: us-east-1
+          B2_KEY_ID: test-key
+          B2_APPLICATION_KEY: test-secret
+          B2_BUCKET: test-bucket
+        run: npm run build
