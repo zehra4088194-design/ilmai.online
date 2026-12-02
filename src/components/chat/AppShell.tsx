@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Plus, Search, Pin, Pencil, Trash2, ShieldCheck, Menu, X, Image as ImageIcon, Video, GraduationCap, FolderKanban, Library as LibraryIcon, Folder, FolderPlus, FolderInput, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Coins, Compass, ClipboardCheck, Presentation as PresentationIcon } from 'lucide-react';
+import { Plus, Search, Pin, Pencil, Trash2, ShieldCheck, Menu, X, Image as ImageIcon, Video, GraduationCap, FolderKanban, Library as LibraryIcon, Folder, FolderPlus, FolderInput, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Compass, ClipboardCheck, Presentation as PresentationIcon } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/ui/Logo';
 import { ThemeModeToggle } from '@/components/chat/ThemeModeToggle';
 import { cn, fmtNum } from '@/lib/utils';
@@ -133,6 +133,7 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
   const { user, credits, features, conversations, folders, refreshFolders, refreshConversations } = useApp();
   const router = useRouter();
   const pathname = usePathname();
+  const [exploreExpanded, setExploreExpanded] = useState(false);
   useEffect(() => {
     if (pathname === '/education' || pathname === '/test-studio' || pathname.startsWith('/tools/image_generation') || pathname.startsWith('/tools/video_generation') || pathname.startsWith('/tools/presentations')) {
       setExploreExpanded(true);
@@ -142,7 +143,6 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
   const [foldersExpanded, setFoldersExpanded] = useState(true);
   const [expandedFolderIds, setExpandedFolderIds] = useState<string[]>([]);
   const [moveChatId, setMoveChatId] = useState<string | null>(null);
-  const [exploreExpanded, setExploreExpanded] = useState(false);
   const toast = useToast();
 
   const activeId = pathname.startsWith('/chat/') ? pathname.split('/')[2] : null;
