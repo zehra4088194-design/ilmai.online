@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Plus, Search, Pin, Pencil, Trash2, ShieldCheck, Menu, X, MessageCircle, Image as ImageIcon, Video, GraduationCap, FolderKanban, Library as LibraryIcon, Folder, FolderPlus, FolderInput, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Compass, ClipboardCheck, Presentation as PresentationIcon } from 'lucide-react';
+import { Plus, Search, Pin, Pencil, Trash2, ShieldCheck, Menu, X, Image as ImageIcon, Video, GraduationCap, FolderKanban, Library as LibraryIcon, Folder, FolderPlus, FolderInput, Wallet, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Coins } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/ui/Logo';
 import { ThemeModeToggle } from '@/components/chat/ThemeModeToggle';
 import { cn, fmtNum } from '@/lib/utils';
@@ -133,14 +133,6 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
   const { user, credits, features, conversations, folders, refreshFolders, refreshConversations } = useApp();
   const router = useRouter();
   const pathname = usePathname();
-  const [exploreExpanded, setExploreExpanded] = useState(false);
-  const [newMenuOpen, setNewMenuOpen] = useState(false);
-  useEffect(() => {
-    setNewMenuOpen(false);
-    if (pathname === '/education' || pathname === '/test-studio' || pathname.startsWith('/tools/image_generation') || pathname.startsWith('/tools/video_generation') || pathname.startsWith('/tools/presentations')) {
-      setExploreExpanded(true);
-    }
-  }, [pathname]);
   const [q, setQ] = useState('');
   const [foldersExpanded, setFoldersExpanded] = useState(true);
   const [expandedFolderIds, setExpandedFolderIds] = useState<string[]>([]);
@@ -156,8 +148,6 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
   const chatGroups = groupByDate(looseChats);
   const imageFeature = features.find((f) => f.key === 'image_generation');
   const videoFeature = features.find((f) => f.key === 'video_generation');
-  const testFeature = features.find((f) => f.key === 'teacher_tests');
-  const presentationFeature = features.find((f) => f.key === 'presentations');
 
   async function folderRequest(url: string, method: 'POST'|'PATCH'|'DELETE', body?: unknown) {
     const response = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
@@ -246,19 +236,17 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
         <LogoMark className="h-8 w-8"/>
         <button type="button" onClick={()=>router.push('/chat')} className="grid h-9 w-9 place-items-center rounded-xl border border-border bg-muted/60 text-primary hover:bg-accent" title="New chat" aria-label="New chat"><Plus className="h-4 w-4"/></button>
         <nav className="flex w-full flex-1 flex-col items-center gap-2 pt-1">
+          <Link href="/tools/image_generation" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/tools/image_generation')?'bg-accent text-primary':'text-muted-foreground')} title="Photo Studio" aria-label="Photo Studio"><ImageIcon className="h-4 w-4"/></Link>
+          {videoFeature&&<Link href="/tools/video_generation" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/tools/video_generation')?'bg-accent text-primary':'text-muted-foreground')} title="Video Studio" aria-label="Video Studio"><Video className="h-4 w-4"/></Link>}
+          <Link href="/education" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/education')?'bg-accent text-primary':'text-muted-foreground')} title="Education" aria-label="Education"><GraduationCap className="h-4 w-4"/></Link>
           <Link href="/projects" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/projects')?'bg-accent text-primary':'text-muted-foreground')} title="Projects" aria-label="Projects"><FolderKanban className="h-4 w-4"/></Link>
           <Link href="/library" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/library')?'bg-accent text-primary':'text-muted-foreground')} title="Library" aria-label="Library"><LibraryIcon className="h-4 w-4"/></Link>
-          <span className="my-1 h-px w-7 bg-border"/>
-          <Link href="/education" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/education')?'bg-accent text-primary':'text-muted-foreground')} title="Education" aria-label="Education"><GraduationCap className="h-4 w-4"/></Link>
-          {testFeature&&<Link href="/test-studio" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/test-studio')?'bg-accent text-primary':'text-muted-foreground')} title="Test Generator" aria-label="Test Generator"><ClipboardCheck className="h-4 w-4"/></Link>}
-          {videoFeature&&<Link href="/tools/video_generation" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/tools/video_generation')?'bg-accent text-primary':'text-muted-foreground')} title="Video Builder" aria-label="Video Builder"><Video className="h-4 w-4"/></Link>}
-          {imageFeature&&<Link href="/tools/image_generation" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/tools/image_generation')?'bg-accent text-primary':'text-muted-foreground')} title="Photo Builder" aria-label="Photo Builder"><ImageIcon className="h-4 w-4"/></Link>}
-          {presentationFeature&&<Link href="/tools/presentations" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/tools/presentations')?'bg-accent text-primary':'text-muted-foreground')} title="Presentation Builder" aria-label="Presentation Builder"><PresentationIcon className="h-4 w-4"/></Link>}
+          <span className="grid h-8 w-8 place-items-center text-muted-foreground" title={user.isAdmin ? 'Unlimited credits' : fmtNum(credits) + ' credits'} aria-label="Credits"><Coins className="h-4 w-4"/></span>
+          <Link href="/pricing" className="grid h-9 w-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted" title="Wallet & pricing" aria-label="Wallet and pricing"><Wallet className="h-4 w-4"/></Link>
         </nav>
         <div className="flex flex-col items-center gap-2 border-t border-border pt-3">
-          <span className="text-center text-[9px] font-semibold leading-tight text-muted-foreground" title={user.isAdmin ? 'Unlimited credits' : fmtNum(credits) + ' credits remaining'}>{user.isAdmin ? '∞' : fmtNum(credits)}</span>
           <button type="button" onClick={onCollapse} className="grid h-9 w-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-primary" title="Expand sidebar" aria-label="Expand sidebar"><PanelLeftOpen className="h-4 w-4"/></button>
-          <Link href="/settings" className="grid h-9 w-9 place-items-center rounded-full bg-muted text-xs font-bold text-primary" title={(user.name||'Account') + ' · account settings'} aria-label="Account settings">{(user.name||user.email||'A').slice(0,1).toUpperCase()}</Link>
+          <Link href="/settings" className="grid h-9 w-9 place-items-center rounded-full bg-muted text-xs font-bold text-primary" title="Account settings" aria-label="Account settings">{(user.name||user.email||'A').slice(0,1).toUpperCase()}</Link>
           {user.isAdmin&&<Link href="/admin" className="grid h-9 w-9 place-items-center rounded-xl text-primary hover:bg-muted" title="Admin panel" aria-label="Admin panel"><ShieldCheck className="h-4 w-4"/></Link>}
         </div>
       </div>
@@ -290,159 +278,110 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
 
   return (
     <div className="flex h-full w-full flex-col px-2.5 py-3">
-      <div className="mb-3 flex h-9 shrink-0 items-center justify-between px-1.5">
+      <div className="mb-2 flex h-9 items-center justify-between px-1.5">
         <Logo href="/chat" />
-        <div className="relative flex h-9 items-center rounded-xl border border-border bg-muted/60">
-          <button type="button" onClick={() => router.push('/chat')} className="flex h-full items-center gap-2 rounded-l-xl px-3 text-xs font-semibold text-foreground transition hover:bg-accent hover:text-primary" aria-label="New chat" title="New chat">
-            <Plus className="h-4 w-4"/>New
-          </button>
-          <span className="h-5 w-px bg-border"/>
-          <button
-            type="button"
-            onClick={() => setNewMenuOpen((value) => !value)}
-            className="grid h-full w-8 place-items-center rounded-r-xl text-muted-foreground transition hover:bg-accent hover:text-primary"
-            aria-label="More new options"
-            aria-haspopup="menu"
-            aria-expanded={newMenuOpen}
-            aria-controls="sidebar-new-menu"
-            title="More options"
-          >
-            <ChevronRight className={cn('h-4 w-4 transition-transform',newMenuOpen&&'rotate-90')}/>
-          </button>
-          {newMenuOpen && (
-            <div id="sidebar-new-menu" role="menu" aria-label="Create new" className="absolute left-0 top-full z-50 mt-2 w-52 rounded-2xl border border-border bg-card p-2 shadow-2xl lg:left-full lg:top-0 lg:ml-2 lg:mt-0">
-              <Link href="/chat" role="menuitem" onClick={()=>setNewMenuOpen(false)} className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-foreground transition hover:bg-muted">
-                <MessageCircle className="h-4 w-4 text-muted-foreground"/>Chat
-              </Link>
-              {presentationFeature&&<Link href="/tools/presentations" role="menuitem" onClick={()=>setNewMenuOpen(false)} className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-foreground transition hover:bg-muted">
-                <PresentationIcon className="h-4 w-4 text-primary"/>Presentation Builder
-                {presentationFeature.state!=='active'&&<span className="ml-auto text-[10px] text-muted-foreground">{presentationFeature.state==='locked_plan'?'Locked':'Soon'}</span>}
-              </Link>}
-              {imageFeature&&<Link href="/tools/image_generation" role="menuitem" onClick={()=>setNewMenuOpen(false)} className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-foreground transition hover:bg-muted">
-                <ImageIcon className="h-4 w-4 text-primary"/>Photo Engine
-                {imageFeature.state!=='active'&&<span className="ml-auto text-[10px] text-muted-foreground">{imageFeature.state==='locked_plan'?'Locked':'Soon'}</span>}
-              </Link>}
-              {videoFeature&&<Link href="/tools/video_generation" role="menuitem" onClick={()=>setNewMenuOpen(false)} className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-foreground transition hover:bg-muted">
-                <Video className="h-4 w-4 text-primary"/>Video Generator
-                {videoFeature.state!=='active'&&<span className="ml-auto text-[10px] text-muted-foreground">{videoFeature.state==='locked_plan'?'Locked':'Soon'}</span>}
-              </Link>}
+        <button type="button" onClick={() => router.push('/chat')} className="grid h-9 w-9 place-items-center rounded-xl border border-border bg-muted/60 text-muted-foreground transition hover:border-primary/50 hover:bg-accent hover:text-primary" aria-label="New chat" title="New chat">
+          <Plus className="h-4 w-4"/>
+        </button>
+      </div>
+
+
+      <nav className="space-y-px">
+        {imageFeature && (
+        <Link href="/tools/image_generation" className={navClass('/tools/image_generation')}>
+          <ImageIcon className="h-4 w-4 text-primary"/>Photo Studio
+          {imageFeature.state !== 'active' && <span className="ml-auto text-[10px] text-muted-foreground">{imageFeature.state === 'locked_plan' ? 'Locked' : 'Soon'}</span>}
+          </Link>
+        )}
+        {videoFeature && (
+          <Link href="/tools/video_generation" className={navClass('/tools/video_generation')}>
+            <Video className="h-4 w-4 text-primary" />Video Studio
+            {videoFeature.state !== 'active' && <span className="ml-auto text-[10px] text-muted-foreground">{videoFeature.state === 'locked_plan' ? 'Locked' : 'Soon'}</span>}
+          </Link>
+        )}
+        <Link href="/education" className={navClass('/education')}>
+          <GraduationCap className="h-4 w-4 text-primary" />Education
+        </Link>
+        <Link href="/projects" className={navClass('/projects')}>
+          <FolderKanban className="h-4 w-4 text-primary" />Projects
+        </Link>
+        <Link href="/library" className={navClass('/library')}>
+          <LibraryIcon className="h-4 w-4 text-primary" />Library
+        </Link>
+      </nav>
+
+      <div className="relative mt-3 shrink-0 border-t border-border px-1 pt-2.5">
+        <Search className="pointer-events-none absolute left-3.5 top-[1.2rem] h-3.5 w-3.5 text-muted-foreground"/>
+        <input className="h-8 w-full rounded-lg border border-transparent bg-muted pl-8 pr-2 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50" placeholder="Search chats" value={q} onChange={(e)=>setQ(e.target.value)} aria-label="Search chats"/>
+      </div>
+
+      <div className="mt-2 min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
+        {(folders.length>0 || !search) && (
+          <section>
+            <div className="flex items-center gap-1 px-1">
+              <button type="button" onClick={()=>setFoldersExpanded((value)=>!value)} aria-expanded={foldersExpanded}
+                className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:bg-muted hover:text-foreground">
+                {foldersExpanded?<ChevronDown className="h-3.5 w-3.5"/>:<ChevronRight className="h-3.5 w-3.5"/>}
+                <span>Folders</span><span className="ml-auto text-[10px] font-normal">{folders.length}</span>
+              </button>
+              <button type="button" onClick={createFolder} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-primary" aria-label="Create folder" title="Create folder"><FolderPlus className="h-4 w-4"/></button>
             </div>
-          )}
-        </div>
-      </div>
-
-      <div className="mb-2 flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="mb-2 flex shrink-0 items-center justify-between px-2">
-          <span className="text-sm font-semibold text-foreground">Chats</span>
-          <span className="text-[10px] text-muted-foreground">{conversations.length}</span>
-        </div>
-        <div className="relative mb-2 shrink-0 px-1">
-          <Search className="pointer-events-none absolute left-3.5 top-2 h-3.5 w-3.5 text-muted-foreground"/>
-          <input className="h-8 w-full rounded-lg border border-transparent bg-muted pl-8 pr-2 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50" placeholder="Search chats" value={q} onChange={(e)=>setQ(e.target.value)} aria-label="Search chats"/>
-        </div>
-
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
-          {(folders.length>0 || !search) && (
-            <section>
-              <div className="flex items-center gap-1 px-1">
-                <button type="button" onClick={()=>setFoldersExpanded((value)=>!value)} aria-expanded={foldersExpanded}
-                  className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:bg-muted hover:text-foreground">
-                  {foldersExpanded?<ChevronDown className="h-3.5 w-3.5"/>:<ChevronRight className="h-3.5 w-3.5"/>}
-                  <span>Folders</span><span className="ml-auto text-[10px] font-normal">{folders.length}</span>
-                </button>
-                <button type="button" onClick={createFolder} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-primary" aria-label="Create folder" title="Create folder"><FolderPlus className="h-4 w-4"/></button>
-              </div>
-              {foldersExpanded && <div className="mt-1 space-y-0.5">
-                {folders.length===0&&<p className="px-3 py-2 text-xs text-muted-foreground">No folders yet. Tap + to create one.</p>}
-                {folders.map(folder=>{
-                  const folderChats=conversations.filter(c=>c.folder_id===folder.id&&matches(c));
-                  const isExpanded=expandedFolderIds.includes(folder.id)||(!!search&&folderChats.length>0);
-                  return <div key={folder.id} className="rounded-lg">
-                    <div className="group/folder flex min-h-8 items-center rounded-lg hover:bg-muted/60">
-                      <button type="button" onClick={()=>setExpandedFolderIds(old=>old.includes(folder.id)?old.filter(id=>id!==folder.id):[...old,folder.id])} aria-expanded={isExpanded}
-                        className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-xs text-muted-foreground group-hover/folder:text-foreground">
-                        {isExpanded?<ChevronDown className="h-3 w-3 shrink-0"/>:<ChevronRight className="h-3 w-3 shrink-0"/>}
-                        <Folder className="h-3.5 w-3.5 shrink-0" style={{color:folder.color}}/>
-                        <span className="truncate">{folder.name}</span><span className="ml-auto text-[10px] opacity-70">{folderChats.length}</span>
-                      </button>
-                      <div className="mr-1 flex items-center md:opacity-0 md:group-hover/folder:opacity-100 md:group-focus-within/folder:opacity-100">
-                        <button type="button" onClick={()=>cycleFolderColor(folder)} className="rounded p-1 text-muted-foreground hover:text-primary" title="Change folder colour" aria-label="Change folder colour"><span className="block h-2.5 w-2.5 rounded-full" style={{background:folder.color}}/></button>
-                        <button type="button" onClick={()=>renameFolder(folder)} className="rounded p-1 text-muted-foreground hover:text-primary" title="Rename folder" aria-label="Rename folder"><Pencil className="h-3 w-3"/></button>
-                        <button type="button" onClick={()=>deleteFolder(folder)} className="rounded p-1 text-danger/70 hover:text-danger" title="Delete folder" aria-label="Delete folder"><Trash2 className="h-3 w-3"/></button>
-                      </div>
+            {foldersExpanded && <div className="mt-1 space-y-0.5">
+              {folders.length===0&&<p className="px-3 py-2 text-xs text-muted-foreground">No folders yet. Tap + to create one.</p>}
+              {folders.map(folder=>{
+                const folderChats=conversations.filter(c=>c.folder_id===folder.id&&matches(c));
+                const isExpanded=expandedFolderIds.includes(folder.id)||(!!search&&folderChats.length>0);
+                return <div key={folder.id} className="rounded-lg">
+                  <div className="group/folder flex min-h-8 items-center rounded-lg hover:bg-muted/60">
+                    <button type="button" onClick={()=>setExpandedFolderIds(old=>old.includes(folder.id)?old.filter(id=>id!==folder.id):[...old,folder.id])} aria-expanded={isExpanded}
+                      className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-xs text-muted-foreground group-hover/folder:text-foreground">
+                      {isExpanded?<ChevronDown className="h-3 w-3 shrink-0"/>:<ChevronRight className="h-3 w-3 shrink-0"/>}
+                      <Folder className="h-3.5 w-3.5 shrink-0" style={{color:folder.color}}/>
+                      <span className="truncate">{folder.name}</span><span className="ml-auto text-[10px] opacity-70">{folderChats.length}</span>
+                    </button>
+                    <div className="mr-1 flex items-center md:opacity-0 md:group-hover/folder:opacity-100 md:group-focus-within/folder:opacity-100">
+                      <button type="button" onClick={()=>cycleFolderColor(folder)} className="rounded p-1 text-muted-foreground hover:text-primary" title="Change folder colour" aria-label="Change folder colour"><span className="block h-2.5 w-2.5 rounded-full" style={{background:folder.color}}/></button>
+                      <button type="button" onClick={()=>renameFolder(folder)} className="rounded p-1 text-muted-foreground hover:text-primary" title="Rename folder" aria-label="Rename folder"><Pencil className="h-3 w-3"/></button>
+                      <button type="button" onClick={()=>deleteFolder(folder)} className="rounded p-1 text-danger/70 hover:text-danger" title="Delete folder" aria-label="Delete folder"><Trash2 className="h-3 w-3"/></button>
                     </div>
-                    {isExpanded&&<div className="mb-1 ml-4 space-y-0.5 border-l border-border pl-2">
-                      {folderChats.length===0?<p className="px-2 py-2 text-[11px] text-muted-foreground">No chats in this folder</p>:folderChats.map(chat=>renderChatRow(chat,true))}
-                    </div>}
-                  </div>;
-                })}
-              </div>}
-            </section>
-          )}
-
-          <section className="space-y-2">
-            {chatGroups.length===0&&<p className="px-2 py-4 text-xs text-muted-foreground">{search?'No chats found':'No chats yet. Start a new chat!'}</p>}
-            {chatGroups.map(group=>(
-              <div key={group.label}>
-                <p className="px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">{group.label}</p>
-                <div className="space-y-0.5">{group.items.map(chat=>renderChatRow(chat))}</div>
-              </div>
-            ))}
+                  </div>
+                  {isExpanded&&<div className="mb-1 ml-4 space-y-0.5 border-l border-border pl-2">
+                    {folderChats.length===0?<p className="px-2 py-2 text-[11px] text-muted-foreground">No chats in this folder</p>:folderChats.map(chat=>renderChatRow(chat,true))}
+                  </div>}
+                </div>;
+              })}
+            </div>}
           </section>
-        </div>
+        )}
+
+        <section className="space-y-2">
+          {chatGroups.length===0&&<p className="px-2 py-4 text-xs text-muted-foreground">{search?'No chats found':'No chats yet. Start a new chat!'}</p>}
+          {chatGroups.map(group=>(
+            <div key={group.label}>
+              <p className="px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">{group.label}</p>
+              <div className="space-y-0.5">{group.items.map(chat=>renderChatRow(chat))}</div>
+            </div>
+          ))}
+        </section>
       </div>
 
-      <div className="mt-2 shrink-0 space-y-1 border-t border-border pt-3">
-        <nav className="space-y-0.5">
-          <Link href="/projects" className={navClass('/projects')}>
-            <FolderKanban className="h-4 w-4 text-primary"/>Projects
-          </Link>
-          <Link href="/library" className={navClass('/library')}>
-            <LibraryIcon className="h-4 w-4 text-primary"/>Library
-          </Link>
-          <div>
-            <button type="button" onClick={()=>setExploreExpanded(value=>!value)} aria-expanded={exploreExpanded}
-              className={cn(navClass('/explore'), 'w-full justify-between')}>
-              <span className="flex items-center gap-2.5"><Compass className="h-4 w-4 text-primary"/>Explore</span>
-              {exploreExpanded?<ChevronDown className="h-3.5 w-3.5"/>:<ChevronRight className="h-3.5 w-3.5"/>}
-            </button>
-            {exploreExpanded && (
-              <div className="ml-3 mt-1 space-y-0.5 border-l border-border pl-2">
-                <Link href="/education" className={cn(navClass('/education'),'h-8 text-xs')}>
-                  <GraduationCap className="h-3.5 w-3.5"/>Education
-                </Link>
-                {testFeature&&<Link href="/test-studio" className={cn(navClass('/test-studio'),'h-8 text-xs')}>
-                  <ClipboardCheck className="h-3.5 w-3.5"/>Test Generator
-                  {testFeature.state!=='active'&&<span className="ml-auto text-[10px] text-muted-foreground">{testFeature.state==='locked_plan'?'Locked':'Soon'}</span>}
-                </Link>}
-                {videoFeature&&<Link href="/tools/video_generation" className={cn(navClass('/tools/video_generation'),'h-8 text-xs')}>
-                  <Video className="h-3.5 w-3.5"/>Video Builder
-                  {videoFeature.state!=='active'&&<span className="ml-auto text-[10px] text-muted-foreground">{videoFeature.state==='locked_plan'?'Locked':'Soon'}</span>}
-                </Link>}
-                {imageFeature&&<Link href="/tools/image_generation" className={cn(navClass('/tools/image_generation'),'h-8 text-xs')}>
-                  <ImageIcon className="h-3.5 w-3.5"/>Photo Builder
-                  {imageFeature.state!=='active'&&<span className="ml-auto text-[10px] text-muted-foreground">{imageFeature.state==='locked_plan'?'Locked':'Soon'}</span>}
-                </Link>}
-                {presentationFeature&&<Link href="/tools/presentations" className={cn(navClass('/tools/presentations'),'h-8 text-xs')}>
-                  <PresentationIcon className="h-3.5 w-3.5"/>Presentation Builder
-                  {presentationFeature.state!=='active'&&<span className="ml-auto text-[10px] text-muted-foreground">{presentationFeature.state==='locked_plan'?'Locked':'Soon'}</span>}
-                </Link>}
-              </div>
-            )}
-          </div>
-        </nav>
-
-        <div className="flex min-w-0 items-center gap-2 border-t border-border px-1 pt-3">
-          <Link href="/settings" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1 py-1.5 hover:bg-muted" title="Open account settings">
+      <div className="mt-3 shrink-0 space-y-2 border-t border-border pt-3">
+        
+        <div className="flex items-center gap-1.5">
+          <Link href="/settings" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-1.5 hover:bg-muted" title="Open account settings">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-bold text-primary">{(user.name || user.email || 'A').slice(0, 1).toUpperCase()}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-semibold leading-tight text-foreground">{user.name || 'Account'}</span>
-              <span className="mt-1 block truncate text-[11px] leading-tight text-muted-foreground">{user.isAdmin?'Unlimited credits':fmtNum(credits)+' credits remaining'}</span>
+              <span className="block truncate text-[11px] leading-tight text-muted-foreground">{user.email}</span><span className="mt-1 block"><span className="badge !px-1.5 !py-0 text-[9px] uppercase">{user.plan}</span></span>
             </span>
           </Link>
-          {user.isAdmin && <Link href="/admin" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-primary hover:bg-muted" title="Admin panel" aria-label="Admin panel"><ShieldCheck className="h-4 w-4"/></Link>}
+          <div className="flex shrink-0 flex-col items-center gap-0.5">
+            <span className="grid h-7 w-8 place-items-center text-muted-foreground" title={user.isAdmin ? 'Unlimited credits' : fmtNum(credits) + ' credits'} aria-label="Credits"><Coins className="h-4 w-4"/></span>
+            <Link href="/pricing" className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary" title="Wallet & pricing" aria-label="Wallet and pricing"><Wallet className="h-4 w-4"/></Link>
+          </div>{user.isAdmin && <Link href="/admin" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-primary hover:bg-muted" title="Admin panel" aria-label="Admin panel"><ShieldCheck className="h-4 w-4" /></Link>}
           <button type="button" onClick={onCollapse} className="hidden h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary lg:grid" title="Collapse sidebar" aria-label="Collapse sidebar"><PanelLeftClose className="h-4 w-4"/></button>
         </div>
+        
       </div>
     </div>
   );
