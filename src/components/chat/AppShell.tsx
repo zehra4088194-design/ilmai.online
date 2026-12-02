@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Plus, Search, Pin, Pencil, Trash2, ShieldCheck, Menu, X, Image as ImageIcon, Video, GraduationCap, FolderKanban, Library as LibraryIcon, Folder, FolderPlus, FolderInput, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Compass, ClipboardCheck, Presentation as PresentationIcon } from 'lucide-react';
+import { Plus, Search, Pin, Pencil, Trash2, ShieldCheck, Menu, X, MessageCircle, Image as ImageIcon, Video, GraduationCap, FolderKanban, Library as LibraryIcon, Folder, FolderPlus, FolderInput, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Compass, ClipboardCheck, Presentation as PresentationIcon } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/ui/Logo';
 import { ThemeModeToggle } from '@/components/chat/ThemeModeToggle';
 import { cn, fmtNum } from '@/lib/utils';
@@ -134,7 +134,9 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
   const router = useRouter();
   const pathname = usePathname();
   const [exploreExpanded, setExploreExpanded] = useState(false);
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
   useEffect(() => {
+    setNewMenuOpen(false);
     if (pathname === '/education' || pathname === '/test-studio' || pathname.startsWith('/tools/image_generation') || pathname.startsWith('/tools/video_generation') || pathname.startsWith('/tools/presentations')) {
       setExploreExpanded(true);
     }
@@ -290,9 +292,43 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
     <div className="flex h-full w-full flex-col px-2.5 py-3">
       <div className="mb-3 flex h-9 shrink-0 items-center justify-between px-1.5">
         <Logo href="/chat" />
-        <button type="button" onClick={() => router.push('/chat')} className="flex h-9 items-center gap-2 rounded-xl border border-border bg-muted/60 px-3 text-xs font-semibold text-foreground transition hover:border-primary/50 hover:bg-accent hover:text-primary" aria-label="New chat" title="New chat">
-          <Plus className="h-4 w-4"/>New
-        </button>
+        <div className="relative flex h-9 items-center rounded-xl border border-border bg-muted/60">
+          <button type="button" onClick={() => router.push('/chat')} className="flex h-full items-center gap-2 rounded-l-xl px-3 text-xs font-semibold text-foreground transition hover:bg-accent hover:text-primary" aria-label="New chat" title="New chat">
+            <Plus className="h-4 w-4"/>New
+          </button>
+          <span className="h-5 w-px bg-border"/>
+          <button
+            type="button"
+            onClick={() => setNewMenuOpen((value) => !value)}
+            className="grid h-full w-8 place-items-center rounded-r-xl text-muted-foreground transition hover:bg-accent hover:text-primary"
+            aria-label="More new options"
+            aria-haspopup="menu"
+            aria-expanded={newMenuOpen}
+            aria-controls="sidebar-new-menu"
+            title="More options"
+          >
+            <ChevronRight className={cn('h-4 w-4 transition-transform',newMenuOpen&&'rotate-90')}/>
+          </button>
+          {newMenuOpen && (
+            <div id="sidebar-new-menu" role="menu" aria-label="Create new" className="absolute left-0 top-full z-50 mt-2 w-52 rounded-2xl border border-border bg-card p-2 shadow-2xl lg:left-full lg:top-0 lg:ml-2 lg:mt-0">
+              <Link href="/chat" role="menuitem" onClick={()=>setNewMenuOpen(false)} className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-foreground transition hover:bg-muted">
+                <MessageCircle className="h-4 w-4 text-muted-foreground"/>Chat
+              </Link>
+              {presentationFeature&&<Link href="/tools/presentations" role="menuitem" onClick={()=>setNewMenuOpen(false)} className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-foreground transition hover:bg-muted">
+                <PresentationIcon className="h-4 w-4 text-primary"/>Presentation Builder
+                {presentationFeature.state!=='active'&&<span className="ml-auto text-[10px] text-muted-foreground">{presentationFeature.state==='locked_plan'?'Locked':'Soon'}</span>}
+              </Link>}
+              {imageFeature&&<Link href="/tools/image_generation" role="menuitem" onClick={()=>setNewMenuOpen(false)} className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-foreground transition hover:bg-muted">
+                <ImageIcon className="h-4 w-4 text-primary"/>Photo Engine
+                {imageFeature.state!=='active'&&<span className="ml-auto text-[10px] text-muted-foreground">{imageFeature.state==='locked_plan'?'Locked':'Soon'}</span>}
+              </Link>}
+              {videoFeature&&<Link href="/tools/video_generation" role="menuitem" onClick={()=>setNewMenuOpen(false)} className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-foreground transition hover:bg-muted">
+                <Video className="h-4 w-4 text-primary"/>Video Generator
+                {videoFeature.state!=='active'&&<span className="ml-auto text-[10px] text-muted-foreground">{videoFeature.state==='locked_plan'?'Locked':'Soon'}</span>}
+              </Link>}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="mb-2 flex min-h-0 flex-1 flex-col overflow-hidden">
