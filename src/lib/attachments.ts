@@ -1,3 +1,4 @@
+import { resolveReportedUsage } from '@/lib/reported-usage';
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
@@ -257,19 +258,16 @@ export async function prepareChatAttachments(
       }
       const extracted = result.choices![0].message!.content!.trim();
       try {
-        imageAnalysis = {
-          model: result.routedModel,
-          promptTokens: result.usage?.prompt_tokens ?? 0,
-          completionTokens: result.usage?.completion_tokens ?? 0,
-          costUsd: result.usage?.cost ?? 0,
-        };
+        if(result.routedModel!==candidate.id)throw new HttpError(502,'Image analysis returned an unauthorized model');
+        const measured=resolveReportedUsage(result.usage,candidate);
+        imageAnalysis = { model: result.routedModel,promptTokens:measured.promptTokens,completionTokens:measured.completionTokens,costUsd:measured.costUsd };
         await settleGeneration({
           id: reservation, userId,
           charge: options.isAdmin ? 0 : creditsFor(imageAnalysis.costUsd, imageAnalysis.promptTokens + imageAnalysis.completionTokens, options.settings),
           usage: { userId, kind: 'image_understanding', model: imageAnalysis.model, provider: 'gemini',
             promptTokens: imageAnalysis.promptTokens, completionTokens: imageAnalysis.completionTokens,
             costUsd: imageAnalysis.costUsd, providerUsage: result.usage ?? {}, latencyMs: Date.now() - started,
-            usageDetails: { helper: 'image-analysis' } },
+            usageDetails: { helper: 'image-analysis', pricingBasis:measured.basis } },
         });
         parts.push({
           type: 'text',

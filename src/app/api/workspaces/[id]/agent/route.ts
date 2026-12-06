@@ -1,3 +1,4 @@
+import { resolveReportedUsage } from '@/lib/reported-usage';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { handle, HttpError } from '@/lib/http';
@@ -78,18 +79,18 @@ export const POST = handle(async (req: NextRequest, c: Ctx) => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new HttpError(res.status >= 400 && res.status < 500 ? res.status : 502, data?.error?.message ?? data?.error ?? 'The model could not be reached', 'upstream_error');
       const actual = res.headers.get('x-ilm-model') ?? selected.id;
-      const usedModel = priced.find(({ model: candidate }) => candidate.id === actual)?.model ?? selected;
+      const usedModel = priced.find(({ model: candidate }) => candidate.id === actual)?.model;
+      if(!usedModel)throw new HttpError(502,'Provider returned an unauthorized model');
       const message = data?.choices?.[0]?.message ?? { content: null };
-      const promptTokens = data?.usage?.prompt_tokens ?? 0;
-      const completionTokens = data?.usage?.completion_tokens ?? Math.ceil(JSON.stringify(message).length / 4);
-      const costUsd = data?.usage?.cost ?? 0;
+      const measured=resolveReportedUsage(data?.usage,usedModel);
+      const {promptTokens,completionTokens,costUsd}=measured;
       const multiplier = creditMultiplierFor(usedModel.tier, settings);
       const charge = isAdmin ? 0 : creditsFor(costUsd, promptTokens + completionTokens, settings, multiplier);
       await settleGeneration({ id: reservation, userId, charge, usage: {
         userId, kind: 'workspace', model: actual, provider: res.headers.get('x-ilm-provider') ?? 'openrouter',
         promptTokens, completionTokens, costUsd, modelTier: usedModel.tier, creditMultiplier: multiplier,
         providerUsage: data?.usage ?? {}, latencyMs: Date.now() - turnStarted,
-        usageDetails: { workspaceId: workspace.id, requestId: body.requestId, turn: turnNumber },
+        usageDetails: { pricingBasis:measured.basis, workspaceId: workspace.id, requestId: body.requestId, turn: turnNumber },
       } });
       creditsCharged += charge;
       // No answer or tool call reaches the loop before its debit has committed.
@@ -132,7 +133,7 @@ export const POST = handle(async (req: NextRequest, c: Ctx) => {
         }
         if (failed) await logUsage({ userId, kind: 'workspace', model: actualModel,
           latencyMs: Date.now() - started, status: 'error', error: failed,
-          usageDetails: { workspaceId: workspace.id, requestId: body.requestId, completedTurns: turnNumber, creditsCharged } });
+          usageDetails: { pricingBasis:measured.basis, workspaceId: workspace.id, requestId: body.requestId, completedTurns: turnNumber, creditsCharged } });
         await audit(deps, userId, workspace.id, 'agent_run', { requestId: body.requestId, failed: !!failed, creditsCharged, turns: turnNumber });
       } catch (err) { console.error('[workspace] agent finalize failed', err); emit({ type: 'error', message: 'Your completed steps were billed, but their history could not be saved. Please check your workspace before retrying.' }); }
       try { controller.close(); } catch { /* closed */ }

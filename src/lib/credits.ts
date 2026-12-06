@@ -22,7 +22,7 @@ export function creditsFor(costUsd: number, totalTokens: number, s: AppSettings,
       !Number.isFinite(multiplier) || multiplier <= 0 || multiplier > 20) {
     throw new HttpError(502, 'Invalid provider usage or model multiplier');
   }
-  const base = costUsd > 0 ? costUsd * s.credits_per_usd : totalTokens / 1000;
+  const base = costUsd * s.credits_per_usd; // known zero cost uses only the central minimum
   return Math.max(s.min_credits_per_msg, Math.ceil(base * multiplier));
 }
 

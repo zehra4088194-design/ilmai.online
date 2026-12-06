@@ -96,6 +96,7 @@ describe('chat shared-wallet lifecycle', () => {
     mocks.settle.mockRejectedValue(new Error('database unavailable'));
     const text = await (await POST(request())).text();
     expect(text).toContain('This answer could not be saved');
+    expect(text).not.toContain('Hello');
     expect(mocks.release).toHaveBeenCalledWith('reservation-id', userId, false);
     errorLog.mockRestore();
   });

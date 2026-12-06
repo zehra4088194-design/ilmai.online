@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { env } from '@/lib/env';
-import { refreshUsdPkrRate } from '@/lib/exchange-rate';
+import { getUsdPkrRate } from '@/lib/exchange-rate';
 import { cleanupAbandonedUploads } from '@/lib/staging-cleanup';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 
   let exchangeRate: { status: string; rate?: number; fetchedRate?: number | null; error?: string };
   try {
-    const rate = await refreshUsdPkrRate();
+    const rate = await getUsdPkrRate();
     exchangeRate = { status: 'success', rate: rate.usdToPkr, fetchedRate: rate.fetchedRate };
   } catch (rateError) {
     exchangeRate = {

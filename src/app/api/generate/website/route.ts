@@ -1,3 +1,4 @@
+import { resolveReportedUsage } from '@/lib/reported-usage';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { handle, HttpError, json } from '@/lib/http';
@@ -105,11 +106,9 @@ const generateWebsite = handle(async (req: NextRequest) => {
       response_format: { type: 'json_object' },
       timeoutMs: 240_000,
     });
-    const totalUsage = {
-      prompt_tokens: result.usage?.prompt_tokens ?? 0,
-      completion_tokens: result.usage?.completion_tokens ?? 0,
-      cost: result.usage?.cost ?? 0,
-    };
+    if(result.routedModel!==model.id)throw new HttpError(502,'Provider returned an unauthorized model');
+    const measured=resolveReportedUsage(result.usage,model);
+    const totalUsage = {prompt_tokens:measured.promptTokens,completion_tokens:measured.completionTokens,cost:measured.costUsd};
     const parseProject = (content: string) => {
       const parsed = extractJson(content);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
@@ -139,7 +138,8 @@ const generateWebsite = handle(async (req: NextRequest) => {
       (usage.prompt_tokens ?? 0) + (usage.completion_tokens ?? 0),
       settings,
     );
-    const charge = Math.min(maxCredits, chargedByUsage);
+    const charge = isAdmin?0:chargedByUsage;
+    if(charge>maxCredits)throw new HttpError(503,'Actual usage exceeded the reservation; no project was delivered');
     const settlement = await settleGeneration({
       id: reservationId,
       userId: profile.id,

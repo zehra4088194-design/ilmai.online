@@ -1,3 +1,4 @@
+import { resolveReportedUsage } from '@/lib/reported-usage';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { handle, HttpError } from '@/lib/http';
@@ -173,10 +174,10 @@ export const POST = handle(async (req: NextRequest) => {
         status: 'error', error: errMsg, latencyMs: Date.now() - started });
       return;
     }
-    const pt = usage?.prompt_tokens ?? 0;
-    const ct = usage?.completion_tokens ?? Math.ceil(full.length / 4);
-    const cost = usage?.cost ?? 0;
-    const billedModel = autoCandidates.find((candidate) => candidate.id === actualModel) ?? model;
+    const billedModel = autoCandidates.find((candidate) => candidate.id === actualModel);
+    if(!billedModel)throw new HttpError(502,'Provider returned a model outside the authorized reservation');
+    const measured=resolveReportedUsage(usage,billedModel);
+    const {promptTokens:pt,completionTokens:ct,costUsd:cost}=measured;
     const multiplier = creditMultiplierFor(billedModel.tier, settings);
     const charge = isAdmin ? 0 : creditsFor(cost, pt + ct, settings, multiplier);
     // SQL checks conversation ownership and atomically saves the answer, usage and credit debit.
@@ -188,7 +189,7 @@ export const POST = handle(async (req: NextRequest) => {
         userId: profile.id, kind, model: actualModel, provider: actualProvider,
         modelTier: billedModel.tier, creditMultiplier: multiplier,
         promptTokens: pt, completionTokens: ct, costUsd: cost, providerUsage: usage ?? {},
-        usageDetails: { requestedModel: body.model, autoMode, comparison: !!body.multi,
+        usageDetails: { requestedModel: body.model, autoMode, comparison: !!body.multi, pricingBasis: measured.basis,
           imageAnalysisBilledSeparately: !!imageAnalysis, partial: ac.signal.aborted || !!errMsg,
           ...(errMsg ? { streamError: errMsg } : {}) },
         latencyMs: Date.now() - started,
@@ -216,9 +217,9 @@ export const POST = handle(async (req: NextRequest) => {
             if (!data || data === '[DONE]') continue;
             try {
               const j = JSON.parse(data);
-              if (j.error) { errMsg = j.error.message ?? 'Upstream error'; controller.enqueue(enc.encode('\n\n⚠️ ' + errMsg)); continue; }
+              if (j.error) { errMsg = j.error.message ?? 'Upstream error'; continue; }
               const delta = j.choices?.[0]?.delta?.content;
-              if (delta) { full += delta; controller.enqueue(enc.encode(delta)); }
+              if (delta) { full += delta; if(full.length>4_000_000){errMsg='Response exceeded safe size';ac.abort();} }
               if (j.usage) usage = j.usage;
             } catch { /* partial JSON – ignore */ }
           }
@@ -228,7 +229,7 @@ export const POST = handle(async (req: NextRequest) => {
       } finally {
         // Persist each model answer and its usage before the client sees the stream as complete.
         // This also makes post-comparison synthesis safe to run immediately after all streams finish.
-        try { await finalize(); }
+        try { await finalize(); if(full&&!ac.signal.aborted)controller.enqueue(enc.encode(full)); if(errMsg&&!ac.signal.aborted)controller.enqueue(enc.encode("\n\n"+errMsg)); }
         catch (error) {
           console.error('[chat] finalization failed:', error);
           try { await releaseGeneration(reservation, profile.id, ac.signal.aborted); }
