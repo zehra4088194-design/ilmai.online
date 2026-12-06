@@ -35,7 +35,7 @@ export const GET = handle(async (_req: NextRequest, context: Context) => {
   await requireFeature('presentations', profile.plan, isAdmin);
   const { requestId } = Params.parse(await context.params);
   const db = adminClient();
-  const { data: job, error } = await db.from('generation_requests')
+  const { data: job, error } = await db.schema('wallet').from('generation_requests')
     .select('id,status,reserved,result,expires_at,created_at')
     .eq('id', requestId).eq('user_id', profile.id).eq('kind', 'presentation').maybeSingle();
   if (error) throw error;
@@ -54,8 +54,8 @@ export const GET = handle(async (_req: NextRequest, context: Context) => {
 
   if (Date.parse(String(job.expires_at)) <= Date.now()) {
     const message = 'This Gamma generation expired before it could be collected. Your reserved Ilm AI credits have been released.';
-    await db.rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
-    await db.from('generation_requests').update({ result: { ...saved, error: message } }).eq('id', requestId).eq('user_id', profile.id);
+    await db.schema('wallet').rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
+    await db.schema('wallet').from('generation_requests').update({ result: { ...saved, error: message } }).eq('id', requestId).eq('user_id', profile.id);
     return json({ status: 'failed', error: message }, { headers: { 'Cache-Control': 'private, no-store' } });
   }
 
@@ -85,16 +85,16 @@ export const GET = handle(async (_req: NextRequest, context: Context) => {
 
   if (state === 'failed') {
     const reason = typeof gamma.message === 'string' ? gamma.message.slice(0, 300) : 'Gamma could not complete this presentation. No Ilm AI credits were charged.';
-    await db.rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
-    await db.from('generation_requests').update({ result: { ...saved, error: reason } }).eq('id', requestId).eq('user_id', profile.id);
+    await db.schema('wallet').rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
+    await db.schema('wallet').from('generation_requests').update({ result: { ...saved, error: reason } }).eq('id', requestId).eq('user_id', profile.id);
     return json({ status: 'failed', error: reason }, { headers: { 'Cache-Control': 'private, no-store' } });
   }
 
   const gammaUrl = safeGammaUrl(gamma.gammaUrl);
   if (!gammaUrl) {
     const message = 'Gamma marked this generation complete but did not return a valid presentation link.';
-    await db.rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
-    await db.from('generation_requests').update({ result: { ...saved, error: message } }).eq('id', requestId).eq('user_id', profile.id);
+    await db.schema('wallet').rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
+    await db.schema('wallet').from('generation_requests').update({ result: { ...saved, error: message } }).eq('id', requestId).eq('user_id', profile.id);
     return json({ status: 'failed', error: message }, { headers: { 'Cache-Control': 'private, no-store' } });
   }
 
@@ -126,7 +126,7 @@ export const GET = handle(async (_req: NextRequest, context: Context) => {
 
   const createdAt = Date.parse(String(saved.startedAt ?? job.created_at));
   const latencyMs = Number.isFinite(createdAt) ? Math.max(0, Date.now() - createdAt) : null;
-  const settlement = await db.rpc('settle_generation', {
+  const settlement = await db.schema('wallet').rpc('settle_generation', {
     p_id: requestId,
     p_user: profile.id,
     p_charge: creditsCharged,

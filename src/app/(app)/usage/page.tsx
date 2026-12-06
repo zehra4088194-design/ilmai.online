@@ -10,10 +10,10 @@ export default async function Page(){
   const since=new Date(Date.now()-30*24*60*60*1000).toISOString();
   const db=adminClient();
   const [{data,error},{data:balances,error:balanceError}]=await Promise.all([
-    db.from('usage_events')
+    db.schema('wallet').from('usage_events')
       .select('id,kind,model,provider,prompt_tokens,completion_tokens,cost_usd,cost_pkr,usd_to_pkr,credits_used,plan_credits_used,wallet_credits_used,credit_multiplier,model_tier,provider_usage,usage_details,latency_ms,status,error,created_at')
-      .eq('user_id',profile.id).gte('created_at',since).order('created_at',{ascending:false}).limit(100),
-    db.rpc('get_credit_balances',{p_user:profile.id}),
+      .eq('app','online').eq('user_id',profile.id).gte('created_at',since).order('created_at',{ascending:false}).limit(100),
+    db.schema('wallet').rpc('get_credit_balances',{p_user:profile.id}),
   ]);
   if(error) throw error;
   if(balanceError) throw balanceError;
@@ -30,14 +30,14 @@ export default async function Page(){
   return <>
     <MobileTopBar title="Usage"/>
     <div className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto max-w-5xl space-y-5 px-4 py-6">
-      <div><h1 className="text-2xl font-extrabold">Your usage</h1><p className="text-sm text-muted-foreground">Activity and provider usage over the last 30 days.</p></div>
+      <div><h1 className="text-2xl font-extrabold">Your usage</h1><p className="text-sm text-muted-foreground">Your ilmai.online activity over the last 30 days. Your available AI credits are shared with ilmai.study.</p></div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="card p-4"><p className="text-xs text-muted-foreground">Credits used · 30 days</p><p className="text-2xl font-bold">{fmtNum(totals.credits)}</p></div>
         <div className="card p-4"><p className="text-xs text-muted-foreground">Tokens processed · 30 days</p><p className="text-2xl font-bold">{fmtNum(totals.tokens)}</p></div>
         <div className="card p-4"><p className="text-xs text-muted-foreground">Provider cost · 30 days</p><p className="text-2xl font-bold">{fmtUsd(totals.cost)}</p><p className="mt-1 text-xs text-muted-foreground">{hasPkrSnapshot?'≈ Rs. '+totals.costPkr.toFixed(2)+' at each request’s saved rate':'PKR rate not available for these records'}</p></div>
-        <div className="card p-4"><p className="text-xs text-muted-foreground">Available credits</p><p className="text-2xl font-bold">{fmtNum(planAvailable+walletAvailable)}</p><p className="mt-1 text-xs text-muted-foreground">Monthly plan: {fmtNum(planAvailable)} · Wallet: {fmtNum(walletAvailable)}</p></div>
+        <div className="card p-4"><p className="text-xs text-muted-foreground">Available credits</p><p className="text-2xl font-bold">{fmtNum(planAvailable+walletAvailable)}</p><p className="mt-1 text-xs text-muted-foreground">Plan: {fmtNum(planAvailable)} · Wallet: {fmtNum(walletAvailable)}</p></div>
       </div>
-      {balances?.periodEnd&&<p className="text-xs text-muted-foreground">Your {String(balances.planId??profile.plan).toUpperCase()} shared allowance refreshes on {fmtDate(String(balances.periodEnd))}. Plan credits are used before wallet credits and expire at the end of the billing period.</p>}
+      {balances?.periodEnd&&<p className="text-xs text-muted-foreground">Your {String(balances.planId??profile.plan).toUpperCase()} plan credits expire on {fmtDate(String(balances.periodEnd))}. Plan credits are used before wallet credits and expire at the end of the billing period.</p>}
       <div className="card overflow-hidden"><div className="overflow-x-auto"><table className="w-full text-sm">
         <thead className="bg-muted/60 text-left text-xs text-muted-foreground"><tr><th className="px-4 py-3">Date</th><th className="px-3">Feature</th><th className="px-3">Model / provider</th><th className="px-3">Tokens</th><th className="px-3">Cost</th><th className="px-3">Multiplier</th><th className="px-3">Plan / wallet</th><th className="px-4">Credits</th></tr></thead>
         <tbody className="divide-y divide-border">{rows.map((row)=>(

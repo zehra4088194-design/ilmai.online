@@ -3,7 +3,7 @@
 Done: see README table. Below is **what to build next**, in order, with enough detail to continue without asking.
 
 ## 0. Before anything else
-- Apply `supabase/migrations/0001_init.sql`, set env vars, make yourself admin, open `/admin`.
+- Follow the shared-project go-live guide. Use the reviewed migrations in ilmai.study `database/migrations/015–023`; never replay the archived online migration history. Set environment variables and `ADMIN_EMAILS`, then open `/admin`.
 - Verify image model id (`feature_flags.config.default_model`) against https://openrouter.ai/models?output_modalities=image .
 
 ## 1. Polish phase-1 chat
@@ -48,7 +48,7 @@ LLM call with `skill.instructions` + `skill.schema_json` (JSON mode) → zod-val
 - Voice: browser MediaRecorder → transcription model → fill the composer.
 
 ## 7. Payments & plans
-- Local gateways (Safepay / Easypaisa / JazzCash): checkout → webhook → set `profiles.plan` + `grant_credits`. Add a `payments` table.
+- Billing is managed only by ilmai.study. Online `/pricing` consumes the study catalogue and forwards checkout. When the owner selects PayPro or PayFast, extend the existing provider interface and shared wallet payment/refund flow in the study repository; do not implement a second checkout or payments table here.
 
 ## 8. Ops
 - Error tracking (Sentry), PostHog analytics (events: signup, first_message, feature_used), Resend emails (welcome, low credits).

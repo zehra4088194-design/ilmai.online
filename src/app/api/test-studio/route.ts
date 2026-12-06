@@ -3,6 +3,7 @@ import { requireUserApi } from '@/lib/auth';
 import { requireFeature } from '@/lib/features';
 import { adminClient } from '@/lib/supabase/admin';
 import { StudioPolicySchema } from '@/lib/test-studio';
+import { getAvailableCredits } from '@/lib/credits';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,7 @@ export const GET = handle(async () => {
   return json({
     papers: data ?? [],
     policy: StudioPolicySchema.parse(flag.config ?? {}),
-    credits: profile.credits_balance,
+    credits: await getAvailableCredits(profile.id),
     isAdmin,
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 });

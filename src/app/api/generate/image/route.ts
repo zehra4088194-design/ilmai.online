@@ -135,7 +135,7 @@ export const POST = handle(async (req: NextRequest) => {
   const reservedCredits = isAdmin ? 0 : costPerImage * body.count;
   const requestId = randomUUID();
   const db = adminClient();
-  const reservation = await db.rpc('reserve_generation', {
+  const reservation = await db.schema('wallet').rpc('reserve_generation', {
     p_id: requestId, p_user: profile.id, p_key: body.requestId, p_kind: 'image', p_amount: reservedCredits,
   });
   if (reservation.error) {
@@ -191,7 +191,7 @@ export const POST = handle(async (req: NextRequest) => {
       creditsCharged: reservedCredits,
       usage: { provider: 'picsart', providerCredits: Number.isFinite(providerCredits) ? providerCredits : 0, durationMs: Date.now() - started },
     };
-    const settlement = await db.rpc('settle_generation', {
+    const settlement = await db.schema('wallet').rpc('settle_generation', {
       p_id: requestId,
       p_user: profile.id,
       p_charge: reservedCredits,
@@ -217,7 +217,7 @@ export const POST = handle(async (req: NextRequest) => {
       try { await deleteObject(key); } catch { /* best-effort cleanup */ }
     }
     if (!settled) {
-      try { await db.rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false }); }
+      try { await db.schema('wallet').rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false }); }
       catch { /* best-effort release after a failed generation */ }
     }
     if (error instanceof HttpError) throw error;

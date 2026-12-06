@@ -15,7 +15,7 @@ const NAV = [
   { href: '/admin/usage', label: 'Usage log', Icon: Activity },
   { href: '/admin/media', label: 'Media (B2)', Icon: HardDrive },
   { href: '/admin/creatives', label: 'Banners & templates', Icon: Images },
-  { href: '/admin/billing', label: 'Plans & discounts', Icon: Coins },
+  { href: '/admin/billing', label: 'Plans (in ilmai.study)', Icon: Coins },
   { href: '/admin/skills', label: 'Teacher skills', Icon: Puzzle },
   { href: '/admin/settings', label: 'Settings', Icon: Settings2 },
 ];

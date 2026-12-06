@@ -14,7 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     featuresForUser(profile.plan, isAdmin), getSettings(),
     adminClient().from('site_creatives').select('title,alt_text,storage_path')
       .eq('location','banner').eq('is_active',true).order('sort_order').limit(1).maybeSingle(),
-    adminClient().rpc('get_credit_balances',{p_user:profile.id}),
+    adminClient().schema('wallet').rpc('get_credit_balances',{p_user:profile.id}),
   ]);
   if(creditResult.error) throw creditResult.error;
   const walletAvailable=Math.max(0,Number(creditResult.data?.walletBalance??0)-Number(creditResult.data?.walletReserved??0));

@@ -11,8 +11,9 @@ import type { ChatMessage } from '@/lib/openrouter';
 import { aiRouterFetch, type RouterCandidate } from '@/lib/ai-router';
 import { adminClient } from '@/lib/supabase/admin';
 import { AttachmentIds, prepareChatAttachments, type ImageAnalysisUsage } from '@/lib/attachments';
-import { creditsFor, chargeCredits, getAvailableCredits, creditMultiplierFor } from '@/lib/credits';
+import { creditsFor, getAvailableCredits, creditMultiplierFor } from '@/lib/credits';
 import { logUsage } from '@/lib/usage';
+import { generationEstimate, reserveGeneration, settleGeneration, releaseGeneration } from '@/lib/generations';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -81,7 +82,7 @@ export const POST = handle(async (req: NextRequest) => {
     .order('created_at', { ascending: false }).limit(turnsToKeep * 6);
   const history: ChatMessage[] = buildHistory(((rows ?? []) as Row[]).reverse(), model.id, turnsToKeep);
   const preparedAttachments = attachmentIds.length
-    ? await prepareChatAttachments(userMsg.content as string, attachmentIds, profile.id, { documents: model.documents, isAdmin })
+    ? await prepareChatAttachments(userMsg.content as string, attachmentIds, profile.id, { documents: model.documents, isAdmin, settings, reservationKey: userMsg.id + ':' + body.model })
     : { content: userMsg.content as string, imageAnalysis: null as ImageAnalysisUsage | null };
   const currentUserContent = preparedAttachments.content;
   const imageAnalysis = preparedAttachments.imageAnalysis;
@@ -91,11 +92,38 @@ export const POST = handle(async (req: NextRequest) => {
     { role: 'user', content: currentUserContent },
   ];
 
-  const ac = new AbortController();
-  req.signal.addEventListener('abort', () => ac.abort());
-  const started = Date.now();
+  // Reserve before the answer-model request. Photo analysis has its own reservation above.
+  const maxTokens = 4096;
+  const available = isAdmin ? Number.MAX_SAFE_INTEGER : await getAvailableCredits(profile.id);
+  const candidatesToPrice = (autoMode ? autoCandidates : [model]).slice(0, 25);
+  let minimumRequired = Number.POSITIVE_INFINITY;
+  const priced = candidatesToPrice.flatMap((candidate) => {
+    try {
+      const credits = generationEstimate(messages, candidate, settings, maxTokens, creditMultiplierFor(candidate.tier, settings));
+      minimumRequired = Math.min(minimumRequired, credits);
+      return isAdmin || credits <= available ? [{ model: candidate, credits }] : [];
+    } catch (error) {
+      if (!autoMode) throw error;
+      return [];
+    }
+  });
+  if (!priced.length) {
+    if (!Number.isFinite(minimumRequired)) throw new HttpError(400, 'This conversation exceeds the available model contexts. Start a new chat or choose a larger model.');
+    throw new HttpError(402, `This response needs up to ${minimumRequired.toLocaleString('en-US')} available AI credits for its reservation. Only actual usage is charged; choose a lower-cost model or add AI credits.`, 'out_of_credits');
+  }
+  model = priced[0].model;
+  autoCandidates = priced.map((item) => item.model);
   const kind = body.multi ? 'compare' : 'chat';
-  const candidates: RouterCandidate[] = (autoMode ? autoCandidates : [model]).slice(0, 25).map((candidate, index) => ({
+  const reservation = await reserveGeneration({
+    userId: profile.id, isAdmin, kind,
+    key: 'chat:' + userMsg.id + ':' + body.model,
+    maxCredits: Math.max(...priced.map((item) => item.credits)),
+  });
+  const ac = new AbortController();
+  if (req.signal.aborted) ac.abort();
+  req.signal.addEventListener('abort', () => ac.abort(), { once: true });
+  const started = Date.now();
+  const candidates: RouterCandidate[] = autoCandidates.map((candidate) => ({
     id: candidate.id, provider: 'openrouter', priority: candidate.sort + Math.round(candidate.pricePromptPerM * 10),
     modalities: [...(candidate.vision ? ['vision'] : []), ...(candidate.documents ? ['document'] : [])],
   }));
@@ -105,58 +133,20 @@ export const POST = handle(async (req: NextRequest) => {
     /\b(math|mathematics|equation|integral|matrix|prove|calculate)\b/i.test(String(userMsg.content)) ? 'Mathematics or reasoning task.' : '',
     String(userMsg.content).slice(0, 500),
   ].filter(Boolean).join(' ');
-  const logImageAnalysis = async (
-    creditsUsed = 0,
-    error?: string,
-    split?: { planCreditsUsed: number; walletCreditsUsed: number },
-  ) => {
-    if (!imageAnalysis) return;
-    await logUsage({
-      userId: profile.id, kind: 'image_understanding', model: imageAnalysis.model, provider: 'gemini',
-      promptTokens: imageAnalysis.promptTokens, completionTokens: imageAnalysis.completionTokens,
-      costUsd: imageAnalysis.costUsd, creditsUsed,
-      planCreditsUsed: split?.planCreditsUsed ?? 0, walletCreditsUsed: split?.walletCreditsUsed ?? 0,
-      providerUsage: {}, usageDetails: { helper: 'image-analysis' },
-      latencyMs: Date.now() - started,
-      status: error ? 'error' : 'ok', error,
-    });
-  };
-  const chargeImageAnalysisOnly = async () => {
-    if (!imageAnalysis) return;
-    let applied = 0;
-    let debitError: string | undefined;
-    if (!isAdmin) {
-      const amount = creditsFor(imageAnalysis.costUsd, imageAnalysis.promptTokens + imageAnalysis.completionTokens, settings);
-      try {
-        const charged = await chargeCredits(
-          profile.id, amount, 'image_understanding:' + imageAnalysis.model,
-          'image-understanding:' + userMsg.id,
-        );
-        applied = amount;
-        await logImageAnalysis(applied, undefined, {
-          planCreditsUsed: charged.planCreditsUsed, walletCreditsUsed: charged.walletCreditsUsed,
-        });
-        return;
-      } catch (error) {
-        debitError = error instanceof Error ? error.message : 'Wallet debit failed';
-      }
-    }
-    await logImageAnalysis(applied, debitError);
-  };
 
   let upstream: Response;
   try {
     upstream = await aiRouterFetch({
       userId: profile.id, path: '/v1/chat/completions',
       body: {
-        model: model.id, messages, stream: true, usage: { include: true },
+        model: model.id, messages, max_tokens: maxTokens, stream: true, usage: { include: true },
         ...(body.thinking ? { reasoning: { effort: body.thinking } } : {}),
         routing: { provider: autoMode ? 'auto' : 'openrouter', candidates, hints },
       },
       signal: ac.signal,
     });
   } catch (error) {
-    await chargeImageAnalysisOnly();
+    await releaseGeneration(reservation, profile.id, ac.signal.aborted);
     const message = error instanceof Error ? error.message : 'AI Router unavailable';
     await logUsage({ userId: profile.id, kind, model: model.id, status: 'error', error: message, latencyMs: Date.now() - started });
     throw error;
@@ -165,11 +155,11 @@ export const POST = handle(async (req: NextRequest) => {
     const t = await upstream.text().catch(() => '');
     let msg = 'Model error (' + upstream.status + ')';
     try { const parsed = JSON.parse(t); msg = parsed?.error?.message ?? parsed?.error ?? msg; } catch { /* ignore */ }
-    await chargeImageAnalysisOnly();
+    await releaseGeneration(reservation, profile.id, ac.signal.aborted);
     await logUsage({ userId: profile.id, kind, model: model.id, status: 'error', error: String(msg), latencyMs: Date.now() - started });
     throw new HttpError(upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502, String(msg), 'upstream_error');
   }
-  let actualModel = upstream.headers.get('x-ilm-model') ?? model.id;
+  const actualModel = upstream.headers.get('x-ilm-model') ?? model.id;
   const actualProvider = upstream.headers.get('x-ilm-provider') ?? 'openrouter';
 
   let full = '';
@@ -177,54 +167,32 @@ export const POST = handle(async (req: NextRequest) => {
   let errMsg: string | undefined;
 
   const finalize = async () => {
+    if (!full && !usage) {
+      await releaseGeneration(reservation, profile.id, ac.signal.aborted);
+      if (errMsg) await logUsage({ userId: profile.id, kind, model: actualModel, provider: actualProvider,
+        status: 'error', error: errMsg, latencyMs: Date.now() - started });
+      return;
+    }
     const pt = usage?.prompt_tokens ?? 0;
     const ct = usage?.completion_tokens ?? Math.ceil(full.length / 4);
     const cost = usage?.cost ?? 0;
-    const totalTokens = pt + ct + (imageAnalysis?.promptTokens ?? 0) + (imageAnalysis?.completionTokens ?? 0);
-    const totalCost = cost + (imageAnalysis?.costUsd ?? 0);
-    const billedModel = autoMode ? autoCandidates.find((candidate) => candidate.id === actualModel) ?? model : model;
+    const billedModel = autoCandidates.find((candidate) => candidate.id === actualModel) ?? model;
     const multiplier = creditMultiplierFor(billedModel.tier, settings);
-    const charge = !isAdmin && (full || usage || imageAnalysis)
-      ? creditsFor(totalCost, totalTokens, settings, multiplier) : 0;
-    if (full) {
-      await db.from('messages').insert({
-        conversation_id: conv.id, user_id: profile.id, role: 'assistant', content: full,
-        model: actualModel, prompt_tokens: pt, completion_tokens: ct, cost_usd: cost, meta: { turn: userMsg.id, requested_model: body.model, provider: actualProvider },
-      });
-      await db.from('conversations').update({ updated_at: new Date().toISOString() }).eq('id', conv.id);
-    }
-    let creditsApplied = 0;
-    let planCreditsUsed = 0;
-    let walletCreditsUsed = 0;
-    let creditError: string | undefined;
-    if (charge) {
-      try {
-        const charged = await chargeCredits(
-          profile.id, charge, kind + ':' + actualModel,
-          'chat:' + userMsg.id + ':' + actualModel,
-        );
-        creditsApplied = charge;
-        planCreditsUsed = charged.planCreditsUsed;
-        walletCreditsUsed = charged.walletCreditsUsed;
-      } catch (error) {
-        creditError = error instanceof Error ? error.message : 'Wallet debit failed';
-        console.error('[credits] Chat debit was not applied:', creditError);
-      }
-    }
-    await logImageAnalysis(0);
-    await logUsage({
-      userId: profile.id, kind, model: actualModel, provider: actualProvider,
-      modelTier: billedModel.tier, creditMultiplier: multiplier,
-      promptTokens: pt, completionTokens: ct, costUsd: cost, creditsUsed: creditsApplied,
-      planCreditsUsed, walletCreditsUsed,
-      providerUsage: usage ?? {},
-      usageDetails: {
-        requestedModel: body.model, autoMode, comparison: !!body.multi,
-        imageAnalysisIncluded: !!imageAnalysis, totalBillableTokens: totalTokens,
+    const charge = isAdmin ? 0 : creditsFor(cost, pt + ct, settings, multiplier);
+    // SQL checks conversation ownership and atomically saves the answer, usage and credit debit.
+    await settleGeneration({
+      id: reservation, userId: profile.id, charge,
+      message: full ? { conversation_id: conv.id, content: full,
+        meta: { turn: userMsg.id, requested_model: body.model, provider: actualProvider, partial: ac.signal.aborted || !!errMsg } } : undefined,
+      usage: {
+        userId: profile.id, kind, model: actualModel, provider: actualProvider,
+        modelTier: billedModel.tier, creditMultiplier: multiplier,
+        promptTokens: pt, completionTokens: ct, costUsd: cost, providerUsage: usage ?? {},
+        usageDetails: { requestedModel: body.model, autoMode, comparison: !!body.multi,
+          imageAnalysisBilledSeparately: !!imageAnalysis, partial: ac.signal.aborted || !!errMsg,
+          ...(errMsg ? { streamError: errMsg } : {}) },
+        latencyMs: Date.now() - started,
       },
-      latencyMs: Date.now() - started,
-      status: creditError || (errMsg && !full) ? 'error' : 'ok',
-      error: [errMsg, creditError ? 'Credit debit not applied: ' + creditError : ''].filter(Boolean).join('; ') || undefined,
     });
   };
 
@@ -261,7 +229,13 @@ export const POST = handle(async (req: NextRequest) => {
         // Persist each model answer and its usage before the client sees the stream as complete.
         // This also makes post-comparison synthesis safe to run immediately after all streams finish.
         try { await finalize(); }
-        catch (error) { console.error('[chat] finalization failed:', error); }
+        catch (error) {
+          console.error('[chat] finalization failed:', error);
+          try { await releaseGeneration(reservation, profile.id, ac.signal.aborted); }
+          catch (releaseError) { console.error('[chat] reservation release failed:', releaseError); }
+          try { controller.enqueue(enc.encode('\n\n⚠️ This answer could not be saved. Please check your history before retrying.')); }
+          catch { /* disconnected client */ }
+        }
         try { controller.close(); } catch { /* already closed */ }
       }
     },

@@ -9,13 +9,19 @@ const KINDS = ['all', 'chat', 'compare', 'image', 'image_understanding', 'video'
 export default async function Page({ searchParams }: { searchParams: Promise<{ kind?: string; status?: string }> }) {
   const sp = await searchParams;
   const kind = KINDS.includes(sp.kind ?? '') ? sp.kind! : 'all';
-  let q = adminClient().from('usage_events').select('id,kind,model,provider,prompt_tokens,completion_tokens,cost_usd,cost_pkr,usd_to_pkr,credits_used,plan_credits_used,wallet_credits_used,credit_multiplier,model_tier,provider_usage,usage_details,latency_ms,status,error,created_at,profiles(email)').order('created_at', { ascending: false }).limit(150);
+  const db = adminClient();
+  let q = db.schema('wallet').from('usage_events').select('id,user_id,kind,model,provider,prompt_tokens,completion_tokens,cost_usd,cost_pkr,usd_to_pkr,credits_used,plan_credits_used,wallet_credits_used,credit_multiplier,model_tier,provider_usage,usage_details,latency_ms,status,error,created_at').eq('app', 'online').order('created_at', { ascending: false }).limit(150);
   if (kind !== 'all') q = q.eq('kind', kind);
   if (sp.status === 'error') q = q.eq('status', 'error');
-  const { data } = await q;
-  type Row = { id: number; kind: string; model: string | null; provider: string | null; prompt_tokens: number; completion_tokens: number; cost_usd: number; cost_pkr: number | null; usd_to_pkr: number | null; credits_used: number; plan_credits_used: number; wallet_credits_used: number; credit_multiplier: number; model_tier: string | null; provider_usage: Record<string,unknown>; usage_details: Record<string,unknown>; latency_ms: number | null; status: string; error: string | null; created_at: string; profiles: { email: string } | { email: string }[] | null };
+  const { data, error } = await q;
+  if (error) throw error;
+  type Row = { id: number; user_id: string | null; kind: string; model: string | null; provider: string | null; prompt_tokens: number; completion_tokens: number; cost_usd: number; cost_pkr: number | null; usd_to_pkr: number | null; credits_used: number; plan_credits_used: number; wallet_credits_used: number; credit_multiplier: number; model_tier: string | null; provider_usage: Record<string,unknown>; usage_details: Record<string,unknown>; latency_ms: number | null; status: string; error: string | null; created_at: string };
   const rows = (data ?? []) as unknown as Row[];
-  const email = (p: Row['profiles']) => (Array.isArray(p) ? p[0]?.email : p?.email) ?? '—';
+  // The shared usage table references auth.users, not online.profiles. Resolve labels explicitly.
+  const ids = [...new Set(rows.flatMap((row) => row.user_id ? [row.user_id] : []))];
+  const profiles = ids.length ? await db.from('profiles').select('id,email').in('id', ids) : { data: [], error: null };
+  if (profiles.error) throw profiles.error;
+  const emails = new Map((profiles.data ?? []).map((profile: { id: string; email: string | null }) => [profile.id, profile.email]));
 
   return (
     <>
@@ -32,7 +38,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ k
             {rows.map((r) => (
               <tr key={r.id} className={r.status === 'error' ? 'bg-danger/5' : ''}>
                 <td className="whitespace-nowrap px-4 py-2 text-xs text-muted-foreground">{fmtDate(r.created_at)}</td>
-                <td className="px-3">{email(r.profiles)}</td>
+                <td className="px-3">{r.user_id ? emails.get(r.user_id) ?? '—' : '—'}</td>
                 <td className="px-3"><span className="badge">{r.kind}</span></td>
                 <td className="max-w-[14rem] truncate px-3" title={r.error ?? r.model ?? ''}><p>{r.status === 'error' ? <span className="text-danger">{r.error ?? 'error'}</span> : r.model}</p><p className="text-xs text-muted-foreground">{r.provider ?? '—'}</p>{Object.keys(r.provider_usage ?? {}).length>0&&<details className="mt-1 text-xs"><summary className="cursor-pointer text-muted-foreground">Provider usage</summary><pre className="max-w-xs whitespace-pre-wrap">{JSON.stringify(r.provider_usage)}</pre></details>}</td>
                 <td className="px-3">{fmtNum(r.prompt_tokens + r.completion_tokens)}</td>

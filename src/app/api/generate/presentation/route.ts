@@ -33,7 +33,7 @@ export const POST = handle(async (req: NextRequest) => {
   const reservationId = randomUUID();
   const generationCost = Number(feature.config?.generation_cost ?? 10);
   const charge = isAdmin ? 0 : (Number.isSafeInteger(generationCost) && generationCost >= 0 ? generationCost : 10);
-  const reservation = await db.rpc('reserve_generation', {
+  const reservation = await db.schema('wallet').rpc('reserve_generation', {
     p_id: reservationId, p_user: profile.id, p_key: body.requestId, p_kind: 'presentation', p_amount: charge,
   });
   if (reservation.error) {
@@ -85,7 +85,7 @@ export const POST = handle(async (req: NextRequest) => {
       language: body.language,
       generatedAt: new Date().toISOString(),
     };
-    const settlement = await db.rpc('settle_generation', {
+    const settlement = await db.schema('wallet').rpc('settle_generation', {
       p_id: reservationId,
       p_user: profile.id,
       p_charge: charge,
@@ -107,7 +107,7 @@ export const POST = handle(async (req: NextRequest) => {
     return json(result, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (!settled) {
-      try { await db.rpc('release_generation', { p_id: reservationId, p_user: profile.id, p_cancelled: false }); }
+      try { await db.schema('wallet').rpc('release_generation', { p_id: reservationId, p_user: profile.id, p_cancelled: false }); }
       catch { /* best-effort release if the provider request fails */ }
     }
     if (error instanceof HttpError) throw error;

@@ -44,7 +44,7 @@ beforeAll(async () => {
     '0007_test_generation_quota.sql','0008_test_regeneration_atomic.sql','0009_test_generation_quota_retry.sql',
   ];
   for (const file of migrations) {
-    const sql = await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8');
+    const sql = await readFile(new URL('../archive/supabase-migrations-archive/' + file, import.meta.url), 'utf8');
     await db.exec(sql.replace(/create extension if not exists pgcrypto\s*;/gi, ''));
   }
   await db.query('insert into auth.users(id,email) values($1,$2),($3,$4)', [user,'first@example.test',other,'second@example.test']);

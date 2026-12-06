@@ -1,16 +1,15 @@
 # Setup guide (Roman Urdu)
 
-## 1. Supabase (naya account)
-1. https://supabase.com → New project (region: Singapore/Mumbai, strong DB password save kar lo).
-2. **SQL Editor → New query** → pehle `supabase/migrations/0001_init.sql` paste → **Run**. Phir naya query → `supabase/migrations/0002_modes_quiz_suggestions.sql` paste → **Run** (dono, isi tarteeb se).
-3. **Project Settings → API**: copy karo
-   - `Project URL` → `NEXT_PUBLIC_SUPABASE_URL`
-   - `anon public` key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `service_role` key → `SUPABASE_SERVICE_ROLE_KEY` (**secret** – kahin share mat karna)
-4. **Authentication → URL Configuration**: Site URL = `https://ilmai.online`, Redirect URLs mein `https://ilmai.online/auth/callback` (aur local ke liye `http://localhost:3000/auth/callback`).
-5. (Optional) **Authentication → Providers → Google** enable karo. Testing ke liye email confirmation band rakhna chaho to **Providers → Email → Confirm email** off kar do.
-6. Pehla account app se sign-up karo, phir SQL editor mein: `update public.profiles set role='admin' where email='TUMHARI-EMAIL';`
-   (ya Coolify mein `ADMIN_EMAILS=ilmai.store2@gmail.com` set kar do).
+## 1. Shared Supabase (ilmai.study ka existing project)
+1. Supabase dashboard mein study project `bvbipddsowwivuynuuuu` open karo; naya project ya paid branch na banao.
+2. `GO_LIVE_GUIDE.md` ke mutabiq production backup lo aur exact SQL approve karo.
+3. ilmai.study repository ke `database/migrations/015_*.sql` se `023_*.sql` tak order mein apply karo; online archive migrations run na karo.
+4. Settings → API mein Exposed schemas mein `public`, `online`, `wallet` rakho; pehle se exposed zaroori schemas preserve karo.
+5. Study project URL/anon key/service-role key ko online Coolify ki corresponding Supabase variables mein set karo; service key sirf server runtime secret hai.
+6. Auth → URL Configuration mein Site URL `https://ilmai.study` rakho.
+7. Redirect URLs mein `https://ilmai.study/api/auth/callback`, `https://ilmai.study/**`, `https://ilmai.online/auth/callback`, `https://ilmai.online/reset-password`, `https://ilmai.online/**` add karo.
+8. `STUDY_APP_URL=https://ilmai.study` aur `NEXT_PUBLIC_SITE_URL=https://ilmai.online` set karo.
+9. Dono apps mein same owner `ADMIN_EMAILS` rakho; user-controlled signup metadata se admin role kabhi set na karo.
 
 ## Email and contact addresses
 
@@ -19,17 +18,12 @@
 - Product feedback and suggestions: `feedback@ilmai.online` (`FEEDBACK_EMAIL`).
 - Transactional sender: `Ilm AI <contact@ilmai.online>` (`EMAIL_FROM`). Verify the `ilmai.online` sending domain in Resend and publish its required SPF/DKIM DNS records before expecting delivery. The two domain addresses must exist as mailboxes or forwarding aliases if they are to receive replies.
 
-## 2. Cloudflare Turnstile + Supabase Auth (security)
-
-1. Cloudflare dashboard → **Turnstile** → widget **Ilm AI - Supabase Auth**. Widget mode **Managed**; allowed domains: `ilmai.online`, `localhost`, `127.0.0.1`. (The production website hostname is `ilmai.online` only.)
-2. Coolify main app environment:
-   - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` = widget **Sitekey** (public; mark as a Build Variable too).
-   - `TURNSTILE_SECRET` = widget **Secret key** (server-only; never use `NEXT_PUBLIC_*`).
-   - `TURNSTILE_HOSTNAMES=ilmai.online` in production. For local development, use `localhost,127.0.0.1` in your local `.env.local`.
-3. Supabase dashboard → **Authentication → Settings → Bot and Abuse Protection → Enable CAPTCHA protection**. Select **Cloudflare Turnstile**, paste the same widget Secret key, and save.
-4. Redeploy the app after adding the Coolify variables. Keep Supabase CAPTCHA disabled until both the public sitekey is present in the deployed app and the secret is saved in Supabase; otherwise sign-in, sign-up and password reset requests can be rejected.
-5. The app sends `captchaToken` to Supabase for email/password sign-up, email/password sign-in and password-reset requests. Google OAuth is checked server-side against Cloudflare Siteverify before the OAuth redirect because Supabase's `signInWithOAuth` client method does not expose a `captchaToken` option.
-6. Test all four paths on `https://ilmai.online` and, separately, on localhost during development. Tokens expire and are single-use; the widget resets after each attempt.
+## 2. Cloudflare Turnstile + shared Auth
+1. Shared Supabase mein Authentication → Bot and Abuse Protection check karo.
+2. Project-level CAPTCHA **OFF** rakho jab tak study login/signup/reset forms bhi valid Supabase CAPTCHA tokens na bhejein; online ka old-project CAPTCHA setup shared project par copy karne se study auth toot sakta hai.
+3. Online ke existing `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` aur `TURNSTILE_HOSTNAMES` values Coolify mein configure karo; public sitekey Build Variable bhi hai.
+4. Cloudflare widget ke allowed hostnames deployed online hostname se match karo.
+5. Email sign-in, signup, reset-password aur Google OAuth dono apps par test karo. OAuth callbacks shared Supabase project use karte hain; browser sessions har domain par alag rehti hain.
 
 ## 3. OpenRouter
 https://openrouter.ai/keys → key banao. Isay Coolify mein nahi, Cloudflare → Workers & Pages → `ilmai-ai-router` → Settings → Variables and Secrets → Add → Secret mein `OPENROUTER_API_KEY` naam se save karo. OpenRouter Settings → Limits mein monthly spend limit zaroor lagao.
@@ -76,7 +70,7 @@ npm install && npm run dev
    - `EXCHANGE_RATE_API_KEY` ko server-side runtime secret ke taur par add karo. Ye old ilmAI app ka existing ExchangeRate-API key reuse kar sakta hai; agar available na ho to ExchangeRate-API ka Free plan key banao. Isay `NEXT_PUBLIC_*` ya Build Variable mat banana.
 6. Deploy. Health check: `/api/health`.
 
-### Daily free credits cron (required)
+### Online housekeeping cron (required; daily credits study par)
 1. PowerShell mein 32-byte random secret generate karo:
    ```powershell
    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -87,16 +81,16 @@ npm install && npm run dev
    ```
 2. Is value ko Coolify main app ke `CRON_SECRET` environment variable mein save karo aur app redeploy karo. Secret ko kisi aur ke saath share mat karo.
 3. Main app → **Scheduled Tasks** → **Add**:
-   - Name: `Daily free credits`
+   - Name: `Online daily housekeeping`
    - Command (Run in shell ON):
      ```bash
      node -e "fetch('http://127.0.0.1:3000/api/cron/daily-credits',{headers:{authorization:'Bearer '+process.env.CRON_SECRET}}).then(async r=>{const t=await r.text();console.log(r.status,t);if(!r.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})"
      ```
    - Frequency: run shortly after **00:00 UTC** each day. Check the Coolify server timezone with `date` in the app container: use `5 0 * * *` when its timezone is UTC; use `5 5 * * *` when its timezone is Asia/Karachi (PKT).
    - Timeout: `60` seconds; leave Container empty for the single main app container.
-4. Click **Execute Now** once and inspect Scheduled Tasks → Executions. It should return HTTP 200 with JSON containing `topped_up`. A 401 means `CRON_SECRET` is missing or mismatched.
-5. This endpoint is UTC-day idempotent, so run it once daily. Coolify evaluates task schedules in the deployment server's configured timezone. The same daily call also refreshes the saved USD/PKR rate from ExchangeRate-API; its JSON response includes an `exchangeRate` status. If it says `not_configured`, add `EXCHANGE_RATE_API_KEY`; if it says `fallback`, the previous saved rate is kept and the free-credit top-up still completes.
-6. To refresh manually, open Admin → Plans & discounts → USD / PKR reference rate → **Refresh rate now**. Choose **Automatic daily rate** for the scheduled updates, or **Manual rate** to keep an admin-entered amount while still recording fetched reference rates.
+4. Click **Execute Now** once and inspect Scheduled Tasks → Executions. HTTP 200 mein `topped_up` study cron ki taraf point karta hai; actual cleanup `stagingCleanup` aur rate status `exchangeRate` mein hai. A 401 means `CRON_SECRET` is missing or mismatched.
+5. This endpoint is UTC-day idempotent, so run it once daily. Coolify evaluates task schedules in the deployment server's configured timezone. The same daily call also refreshes the saved USD/PKR rate from ExchangeRate-API; its JSON response includes an `exchangeRate` status. If it says `not_configured`, add `EXCHANGE_RATE_API_KEY`; if it says `fallback`, the previous saved rate is kept. Daily free credits study `/api/cron/wallet-daily` se grant hote hain.
+6. Shared wallet economics aur manual rate controls study Billing & Credits mein manage karo. Online ka old billing admin removed hai; yahan doosra daily credit grant enable na karo.
 
 ## 8. Test Studio PDF renderer (required for PDF downloads)
 1. Coolify mein isi repository ka doosra resource banao.
