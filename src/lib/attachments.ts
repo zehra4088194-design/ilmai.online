@@ -258,7 +258,8 @@ export async function prepareChatAttachments(
       }
       const extracted = result.choices![0].message!.content!.trim();
       try {
-        if(result.routedModel!==candidate.id)throw new HttpError(502,'Image analysis returned an unauthorized model');
+        // Direct Gemini uses the same model ID without the OpenRouter google/ namespace.
+        if(result.routedModel!==candidate.id&&result.routedModel!==candidate.id.replace(/^google\//,''))throw new HttpError(502,'Image analysis returned an unauthorized model');
         const measured=resolveReportedUsage(result.usage,candidate);
         imageAnalysis = { model: result.routedModel,promptTokens:measured.promptTokens,completionTokens:measured.completionTokens,costUsd:measured.costUsd };
         await settleGeneration({
