@@ -133,7 +133,7 @@ export const POST = handle(async (req: NextRequest, c: Ctx) => {
         }
         if (failed) await logUsage({ userId, kind: 'workspace', model: actualModel,
           latencyMs: Date.now() - started, status: 'error', error: failed,
-          usageDetails: { pricingBasis:measured.basis, workspaceId: workspace.id, requestId: body.requestId, completedTurns: turnNumber, creditsCharged } });
+          usageDetails: { workspaceId: workspace.id, requestId: body.requestId, completedTurns: turnNumber, creditsCharged } });
         await audit(deps, userId, workspace.id, 'agent_run', { requestId: body.requestId, failed: !!failed, creditsCharged, turns: turnNumber });
       } catch (err) { console.error('[workspace] agent finalize failed', err); emit({ type: 'error', message: 'Your completed steps were billed, but their history could not be saved. Please check your workspace before retrying.' }); }
       try { controller.close(); } catch { /* closed */ }
