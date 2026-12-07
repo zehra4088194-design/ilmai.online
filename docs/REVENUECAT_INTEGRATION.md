@@ -19,3 +19,6 @@ References:
 - https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.subscriptions/patch
 
 No production schema, provider prices, subscriptions or existing website UI have been changed by this branch.
+
+## Implemented admin price synchronization (disabled by default)
+The admin now reads the saved plan price, obtains a Google service-account OAuth token, fetches the configured existing subscription, converts regional prices using Google's tax-aware API, and previews the exact changes. A separate apply action re-fetches and fingerprints the saved plan and provider catalog before PATCH; no creation, plan activation, or existing subscriber price migration is performed. It requires the server-side service account JSON, verified real Play product and base-plan IDs, and explicit `GOOGLE_PLAY_PRICE_SYNC_ENABLED=true`. No provider credentials are included. Real provider access, tax basis and regional pricing must be validated before enabling writes. This is centralized admin-controlled sync, not silent background synchronization.
