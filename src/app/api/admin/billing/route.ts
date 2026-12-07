@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { handle, HttpError, json } from '@/lib/http';
 import { requireAdminApi } from '@/lib/auth';
 import { adminClient } from '@/lib/supabase/admin';
+import { autoSyncSavedPlayPrice, shouldAutoSyncPlayPrice, type CentralPrice } from '@/lib/google-play-pricing';
 
 export const dynamic='force-dynamic';
 
@@ -79,7 +80,14 @@ export const PATCH=handle(async(req:NextRequest)=>{
   const {data,error}=await db.from('billing_plans')
     .update({...patch,updated_at:new Date().toISOString()}).eq('id',id).select('*').single();
   if(error) throw error;
-  return json({plan:data});
+  // The DB save is authoritative; never claim a remote catalog update succeeded if it failed.
+  // An administrator can retry using the explicit preview/apply controls.
+  let playSync: { status:'skipped'|'updated'|'failed'; message?:string } = {status:'skipped'};
+  if (id!=='free' && shouldAutoSyncPlayPrice(current,data as CentralPrice)) {
+    try { await autoSyncSavedPlayPrice(data as CentralPrice); playSync={status:'updated'}; }
+    catch { playSync={status:'failed',message:'Plan saved, but Google Play price sync failed. Preview the saved price and retry.'}; }
+  }
+  return json({plan:data,playSync});
 });
 
 export const POST=handle(async(req:NextRequest)=>{

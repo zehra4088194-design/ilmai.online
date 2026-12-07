@@ -28,7 +28,7 @@ type ExchangeRate={
 type Data={
   plans:Plan[];discounts:Discount[];payments:Payment[];
   exchangeRate:ExchangeRate;exchangeRateApiConfigured:boolean;
-  providers:{paddleConfigured:boolean;payproConfigured:boolean};
+  providers:{paddleConfigured:boolean;payproConfigured:boolean;playConfigured?:boolean;playWriteEnabled?:boolean;playAutoSyncEnabled?:boolean};
 };
 
 function dateLabel(value:string){return new Date(value).toLocaleString();}
@@ -45,12 +45,44 @@ export function BillingAdmin({initial}:{initial:Data}) {
   });
   const [busy,setBusy]=useState('');
   const toast=useToast();
+  type PlayPreview = { fingerprint:string; sourcePrice:{currencyCode:string;units?:string;nanos?:number}; changes:{region:string;current?:{currencyCode:string;units?:string;nanos?:number};proposed:{currencyCode:string;units?:string;nanos?:number}}[] };
+  const [playPreview,setPlayPreview]=useState<{planId:'pro'|'elite';preview:PlayPreview}|null>(null);
+  function playMoney(value:PlayPreview['sourcePrice']|undefined) {
+    return value ? money(Number(value.units??0)+(value.nanos??0)/1e9,value.currencyCode) : '—';
+  }
+  async function previewPlay(plan:Plan) {
+    if(plan.id==='free')return;
+    setBusy('play-'+plan.id);setPlayPreview(null);
+    try {
+      const preview=await api<PlayPreview>('/api/admin/billing/google-play','POST',{action:'preview',planId:plan.id});
+      setPlayPreview({planId:plan.id,preview});
+    }catch(e){toast(e instanceof Error?e.message:'Play price preview failed','err');}
+    finally{setBusy('');}
+  }
+  async function syncPlay() {
+    if(!playPreview)return;
+    const {planId,preview}=playPreview;
+    if(!window.confirm('Apply the previewed Google Play prices to new subscribers? Existing subscriber cohorts will not be migrated.'))return;
+    setBusy('play-'+planId);
+    try {
+      await api('/api/admin/billing/google-play','POST',{action:'apply',planId,fingerprint:preview.fingerprint});
+      setPlayPreview(null);
+      toast('Google Play catalog updated; allow store propagation','ok');
+    }catch(e){toast(e instanceof Error?e.message:'Play price update failed','err');}
+    finally{setBusy('');}
+  }
 
   async function save(plan:Plan) {
     setBusy(plan.id);
     try {
-      await api('/api/admin/billing','PATCH',plan);
-      toast(plan.name+' saved','ok');
+      // The strict server schema must not receive database-generated fields such as timestamps.
+      const {id,name,description,currency,price_amount,credits_per_period,period_days,paddle_price_id,paddle_product_id,paypro_enabled,active,display_features,sort_order}=plan;
+      const payload={id,name,description,currency,price_amount,credits_per_period,period_days,paddle_price_id,paddle_product_id,paypro_enabled,active,display_features,sort_order};
+      const result=await api<{plan:Plan;playSync?:{status:string;message?:string}}>('/api/admin/billing','PATCH',payload);
+      setData(old=>({...old,plans:old.plans.map(p=>p.id===plan.id?{...p,...result.plan}:p)}));
+      setPlayPreview(null);
+      if(result.playSync?.status==='failed')toast(result.playSync.message||'Saved; Play sync failed. Retry using preview.','err');
+      else toast(plan.name+' saved'+(result.playSync?.status==='updated'?' · Google Play updated':''),'ok');
     }catch(e){toast(e instanceof Error?e.message:'Could not save plan','err');}
     finally{setBusy('');}
   }
@@ -131,6 +163,11 @@ export function BillingAdmin({initial}:{initial:Data}) {
           </div>
         </div>
       </div>
+      <div className="rounded-xl border border-border p-3">
+        <p className="font-semibold">Google Play / RevenueCat</p>
+        <p className="mt-1 text-xs text-muted-foreground">{data.providers.playConfigured?'Play API configured':'Play service account and base plans not configured'} · {data.providers.playWriteEnabled?'Price writes enabled':'Preview only; price writes disabled'} · {data.providers.playAutoSyncEnabled?'Auto-sync on price change enabled':'Manual preview/apply'}</p>
+        <p className="mt-1 text-xs text-muted-foreground">Save the central plan price, preview regional Play prices, then apply from this admin panel. Store prices include local tax where applicable. Existing renewals are not migrated.</p>
+      </div>
       <p className="text-xs text-muted-foreground">Webhook endpoints: <code>/api/webhooks/paddle</code> and <code>/api/webhooks/paypro</code></p>
     </section>
 
@@ -209,8 +246,14 @@ export function BillingAdmin({initial}:{initial:Data}) {
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={plan.paypro_enabled} onChange={(e)=>change(plan.id,'paypro_enabled',e.target.checked)}/>Enable PayPro for this PKR plan</label>
             <span className="text-xs text-muted-foreground">Paddle: {paddleReady?'ready':'not ready'} · PayPro: {payproReady?'ready':'not ready'}</span>
-            <button className="btn-primary ml-auto" disabled={busy===plan.id} onClick={()=>save(plan)}><Save className="h-4 w-4"/>Save {plan.name}</button>
+            {plan.id!=='free'&&<button className="btn-outline" disabled={!!busy||!data.providers.playConfigured} onClick={()=>previewPlay(plan)}><RefreshCw className="h-4 w-4"/>Preview saved price on Play</button>}
+            <button className="btn-primary ml-auto" disabled={!!busy} onClick={()=>save(plan)}><Save className="h-4 w-4"/>Save {plan.name}</button>
           </div>
+          {playPreview?.planId===plan.id&&<div className="space-y-3 rounded-xl border border-border p-3">
+            <p className="text-sm font-semibold">Google Play preview · saved source {playMoney(playPreview.preview.sourcePrice)} (before tax)</p>
+            <div className="max-h-64 overflow-auto"><table className="w-full text-left text-xs"><thead><tr><th>Region</th><th>Current</th><th>Proposed</th></tr></thead><tbody>{playPreview.preview.changes.map(c=><tr key={c.region} className="border-t border-border"><td className="py-1.5">{c.region}</td><td>{playMoney(c.current)}</td><td>{playMoney(c.proposed)}</td></tr>)}</tbody></table></div>
+            <div className="flex gap-2"><button className="btn-primary" disabled={!!busy||!data.providers.playWriteEnabled} onClick={syncPlay}>Apply Play prices</button><button className="btn-outline" disabled={!!busy} onClick={()=>setPlayPreview(null)}>Close</button></div>
+          </div>}
         </article>;
       })}
     </section>
