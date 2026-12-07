@@ -28,7 +28,7 @@ type ExchangeRate={
 type Data={
   plans:Plan[];discounts:Discount[];payments:Payment[];
   exchangeRate:ExchangeRate;exchangeRateApiConfigured:boolean;
-  providers:{paddleConfigured:boolean;payproConfigured:boolean;playConfigured?:boolean;playWriteEnabled?:boolean};
+  providers:{paddleConfigured:boolean;payproConfigured:boolean;playConfigured?:boolean;playWriteEnabled?:boolean;playAutoSyncEnabled?:boolean};
 };
 
 function dateLabel(value:string){return new Date(value).toLocaleString();}
@@ -75,8 +75,11 @@ export function BillingAdmin({initial}:{initial:Data}) {
   async function save(plan:Plan) {
     setBusy(plan.id);
     try {
-      await api('/api/admin/billing','PATCH',plan);
-      toast(plan.name+' saved','ok');
+      const result=await api<{plan:Plan;playSync?:{status:string;message?:string}}>('/api/admin/billing','PATCH',plan);
+      setData(old=>({...old,plans:old.plans.map(p=>p.id===plan.id?{...p,...result.plan}:p)}));
+      setPlayPreview(null);
+      if(result.playSync?.status==='failed')toast(result.playSync.message||'Saved; Play sync failed. Retry using preview.','err');
+      else toast(plan.name+' saved'+(result.playSync?.status==='updated'?' · Google Play updated':''),'ok');
     }catch(e){toast(e instanceof Error?e.message:'Could not save plan','err');}
     finally{setBusy('');}
   }
@@ -159,7 +162,7 @@ export function BillingAdmin({initial}:{initial:Data}) {
       </div>
       <div className="rounded-xl border border-border p-3">
         <p className="font-semibold">Google Play / RevenueCat</p>
-        <p className="mt-1 text-xs text-muted-foreground">{data.providers.playConfigured?'Play API configured':'Play service account and base plans not configured'} · {data.providers.playWriteEnabled?'Price writes enabled':'Preview only; price writes disabled'}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{data.providers.playConfigured?'Play API configured':'Play service account and base plans not configured'} · {data.providers.playWriteEnabled?'Price writes enabled':'Preview only; price writes disabled'} · {data.providers.playAutoSyncEnabled?'Auto-sync on price change enabled':'Manual preview/apply'}</p>
         <p className="mt-1 text-xs text-muted-foreground">Save the central plan price, preview regional Play prices, then apply from this admin panel. Store prices include local tax where applicable. Existing renewals are not migrated.</p>
       </div>
       <p className="text-xs text-muted-foreground">Webhook endpoints: <code>/api/webhooks/paddle</code> and <code>/api/webhooks/paypro</code></p>

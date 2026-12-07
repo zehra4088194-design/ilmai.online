@@ -12,6 +12,7 @@ type Fetch = typeof fetch;
 
 export const playPricingConfigured = () => Boolean(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON && process.env.GOOGLE_PLAY_PRO_BASE_PLAN_ID && process.env.GOOGLE_PLAY_ELITE_BASE_PLAN_ID);
 export const playPricingWriteEnabled = () => process.env.GOOGLE_PLAY_PRICE_SYNC_ENABLED === 'true';
+export const playPricingAutoSyncEnabled = () => process.env.GOOGLE_PLAY_AUTO_SYNC_ON_SAVE === 'true' && playPricingWriteEnabled();
 
 export function playTarget(id: PlanId): PlayTarget {
   const productId = id === 'pro' ? (process.env.GOOGLE_PLAY_PRO_PRODUCT_ID || 'ilmai_pro_monthly') : (process.env.GOOGLE_PLAY_ELITE_PRODUCT_ID || 'ilmai_elite_monthly');
@@ -107,4 +108,17 @@ export async function applyPricePreview(plan: CentralPrice, target: PlayTarget, 
   const key = (p: BasePlan) => JSON.stringify(stable(p.regionalConfigs.map(r => [r.regionCode, r.price?.currencyCode ?? '', String(r.price?.units ?? '0'), r.price?.nanos ?? 0, r.newSubscriberAvailability ?? false]).sort((a,b) => String(a[0]).localeCompare(String(b[0])))));
   if (key(actual) !== key(expected)) throw new HttpError(502, 'Google response prices differ from the approved preview. Refresh before retrying.');
   return { updated: true, target, regions: next.changes.length };
+}
+
+/** Only changed prices on active, monthly paid tiers may trigger opt-in sync. */
+export function shouldAutoSyncPlayPrice(before: {price_amount:unknown;currency:unknown}, after: CentralPrice) {
+  return playPricingAutoSyncEnabled() && after.active && ['pro','elite'].includes(after.id) &&
+    after.period_days >= 28 && after.period_days <= 31 &&
+    (Number(before.price_amount) !== Number(after.price_amount) || before.currency !== after.currency);
+}
+export async function autoSyncSavedPlayPrice(plan: CentralPrice) {
+  const target = playTarget(plan.id);
+  const client = createPlayPricingClient(await getPlayAccessToken());
+  const preview = await getPricePreview(plan,target,client);
+  return applyPricePreview(plan,target,client,preview.fingerprint);
 }

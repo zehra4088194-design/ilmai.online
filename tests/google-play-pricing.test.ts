@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyPricePreview, createPlayPricingClient, getPricePreview, type CentralPrice, type PlayTarget } from '@/lib/google-play-pricing';
+import { applyPricePreview, createPlayPricingClient, getPricePreview, shouldAutoSyncPlayPrice, type CentralPrice, type PlayTarget } from '@/lib/google-play-pricing';
 
 const plan:CentralPrice={id:'pro',price_amount:7,currency:'USD',period_days:30,active:true,updated_at:'2026-12-07'};
 const target:PlayTarget={packageName:'online.ilmai.app',productId:'ilmai_pro_monthly',basePlanId:'monthly'};
@@ -50,5 +50,21 @@ describe('Google Play price sync',()=>{
     expect(body.basePlans[0].state).toBeUndefined();
     expect(body.basePlans[0].regionalConfigs[0]).toMatchObject({newSubscriberAvailability:true,price:{units:'7'}});
     expect(body.basePlans[1].basePlanId).toBe('annual');
+  });
+});
+
+describe('automatic price sync trigger',()=>{
+  it('requires both opt-in flags and a changed price or currency',()=>{
+    vi.stubEnv('GOOGLE_PLAY_PRICE_SYNC_ENABLED','false');
+    vi.stubEnv('GOOGLE_PLAY_AUTO_SYNC_ON_SAVE','true');
+    expect(shouldAutoSyncPlayPrice({...plan,price_amount:5},plan)).toBe(false);
+    vi.stubEnv('GOOGLE_PLAY_PRICE_SYNC_ENABLED','true');
+    expect(shouldAutoSyncPlayPrice({...plan,price_amount:5},plan)).toBe(true);
+    expect(shouldAutoSyncPlayPrice(plan,plan)).toBe(false);
+    expect(shouldAutoSyncPlayPrice({...plan,currency:'PKR'},plan)).toBe(true);
+    expect(shouldAutoSyncPlayPrice({...plan,price_amount:5},{...plan,active:false})).toBe(false);
+    expect(shouldAutoSyncPlayPrice({...plan,price_amount:5},{...plan,period_days:365})).toBe(false);
+    vi.stubEnv('GOOGLE_PLAY_AUTO_SYNC_ON_SAVE','false');
+    expect(shouldAutoSyncPlayPrice({...plan,price_amount:5},plan)).toBe(false);
   });
 });

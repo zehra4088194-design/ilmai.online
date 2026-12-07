@@ -3,7 +3,7 @@ import { BillingAdmin } from '@/components/admin/BillingAdmin';
 import { requireAdminPage } from '@/lib/auth';
 import { adminClient } from '@/lib/supabase/admin';
 import { getSettings } from '@/lib/settings';
-import { playPricingConfigured, playPricingWriteEnabled } from '@/lib/google-play-pricing';
+import { playPricingConfigured, playPricingWriteEnabled, playPricingAutoSyncEnabled } from '@/lib/google-play-pricing';
 
 export const dynamic='force-dynamic';
 
@@ -18,6 +18,6 @@ export default async function Page(){
   ]);
   return <>
     <PageHead title="Plans & discounts" sub="Configure paid tiers, credit grants, Paddle product IDs, PayPro availability and discount codes."/>
-    <BillingAdmin initial={{plans:plans??[],discounts:discounts??[],payments:payments??[],exchangeRate:settings.usd_pkr_rate,exchangeRateApiConfigured:!!process.env.EXCHANGE_RATE_API_KEY,providers:{playConfigured:playPricingConfigured(),playWriteEnabled:playPricingWriteEnabled(),paddleConfigured:!!process.env.PADDLE_API_KEY&&!!process.env.PADDLE_WEBHOOK_SECRET&&!!process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN&&['sandbox','production'].includes(process.env.PADDLE_ENVIRONMENT??'')&&process.env.NEXT_PUBLIC_PADDLE_ENVIRONMENT===process.env.PADDLE_ENVIRONMENT,payproConfigured:!!process.env.PAYPRO_MERCHANT_NO&&!!process.env.PAYPRO_APP_SECRET&&!!process.env.PAYPRO_API_BASE_URL}}}/>
+    <BillingAdmin initial={{plans:plans??[],discounts:discounts??[],payments:payments??[],exchangeRate:settings.usd_pkr_rate,exchangeRateApiConfigured:!!process.env.EXCHANGE_RATE_API_KEY,providers:{playConfigured:playPricingConfigured(),playWriteEnabled:playPricingWriteEnabled(),playAutoSyncEnabled:playPricingAutoSyncEnabled(),paddleConfigured:!!process.env.PADDLE_API_KEY&&!!process.env.PADDLE_WEBHOOK_SECRET&&!!process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN&&['sandbox','production'].includes(process.env.PADDLE_ENVIRONMENT??'')&&process.env.NEXT_PUBLIC_PADDLE_ENVIRONMENT===process.env.PADDLE_ENVIRONMENT,payproConfigured:!!process.env.PAYPRO_MERCHANT_NO&&!!process.env.PAYPRO_APP_SECRET&&!!process.env.PAYPRO_API_BASE_URL}}}/>
   </>;
 }
