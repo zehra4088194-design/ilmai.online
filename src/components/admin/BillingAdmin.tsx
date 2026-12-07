@@ -75,7 +75,10 @@ export function BillingAdmin({initial}:{initial:Data}) {
   async function save(plan:Plan) {
     setBusy(plan.id);
     try {
-      const result=await api<{plan:Plan;playSync?:{status:string;message?:string}}>('/api/admin/billing','PATCH',plan);
+      // The strict server schema must not receive database-generated fields such as timestamps.
+      const {id,name,description,currency,price_amount,credits_per_period,period_days,paddle_price_id,paddle_product_id,paypro_enabled,active,display_features,sort_order}=plan;
+      const payload={id,name,description,currency,price_amount,credits_per_period,period_days,paddle_price_id,paddle_product_id,paypro_enabled,active,display_features,sort_order};
+      const result=await api<{plan:Plan;playSync?:{status:string;message?:string}}>('/api/admin/billing','PATCH',payload);
       setData(old=>({...old,plans:old.plans.map(p=>p.id===plan.id?{...p,...result.plan}:p)}));
       setPlayPreview(null);
       if(result.playSync?.status==='failed')toast(result.playSync.message||'Saved; Play sync failed. Retry using preview.','err');
@@ -244,7 +247,7 @@ export function BillingAdmin({initial}:{initial:Data}) {
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={plan.paypro_enabled} onChange={(e)=>change(plan.id,'paypro_enabled',e.target.checked)}/>Enable PayPro for this PKR plan</label>
             <span className="text-xs text-muted-foreground">Paddle: {paddleReady?'ready':'not ready'} · PayPro: {payproReady?'ready':'not ready'}</span>
             {plan.id!=='free'&&<button className="btn-outline" disabled={!!busy||!data.providers.playConfigured} onClick={()=>previewPlay(plan)}><RefreshCw className="h-4 w-4"/>Preview saved price on Play</button>}
-            <button className="btn-primary ml-auto" disabled={busy===plan.id} onClick={()=>save(plan)}><Save className="h-4 w-4"/>Save {plan.name}</button>
+            <button className="btn-primary ml-auto" disabled={!!busy} onClick={()=>save(plan)}><Save className="h-4 w-4"/>Save {plan.name}</button>
           </div>
           {playPreview?.planId===plan.id&&<div className="space-y-3 rounded-xl border border-border p-3">
             <p className="text-sm font-semibold">Google Play preview · saved source {playMoney(playPreview.preview.sourcePrice)} (before tax)</p>
