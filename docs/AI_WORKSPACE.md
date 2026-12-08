@@ -5,7 +5,7 @@ One conversation = one E2B sandbox, created lazily on first open, paused when id
 ## Where things live
 | Concern | File |
 |---|---|
-| Table, RLS, audit log, feature flag + default limits | `supabase/migrations/0025_ai_workspaces.sql` |
+| Table, RLS, audit log, feature flag + default limits | `ilmai.study/database/migrations/018_online_schema.sql`, `019_online_functions.sql`, `022_online_seed.sql` |
 | Lifecycle (ensure/resume/restore/retire, CAS lock, rate limit) | `src/lib/workspace/manager.ts` |
 | E2B SDK adapter (only file touching the SDK) | `src/lib/workspace/driver.ts` |
 | Path rules, symlink guard, files API | `paths.ts`, `files.ts` |
@@ -22,7 +22,7 @@ One conversation = one E2B sandbox, created lazily on first open, paused when id
 - Concurrent `ensure` calls: the unique constraint prevents a second row and a compare-and-set lock (`lock_until`) lets one request create the sandbox; losers get the in-progress row and poll.
 - Lifecycle: running -> reuse; paused -> `connect` (resume); gone/expired -> new sandbox + restore latest checkpoint; failure -> `error` status with a message, retry allowed.
 - Checkpoints: `tar.gz` of the workspace (dot-files and `.git` kept; only `node_modules .next .nuxt dist build .cache __pycache__ .venv venv target .turbo` skipped), quota-checked before upload, previous archive deleted only after the new pointer is saved.
-- Billing: compute seconds accrue in `usage`; charged via `chargeCredits` with key `workspace-compute:<id>:<cumulative seconds>` so retries cannot double-charge. Rate = admin config `credits_per_compute_minute` (default 0 = tracked, not charged). No prices are hard-coded. Agent model usage is charged once per `requestId`.
+- Billing: compute seconds accrue in `usage`; charged via `chargeCredits` with key `workspace-compute:<id>:<cumulative seconds>` so retries cannot double-charge. Rate = admin config `credits_per_compute_minute` (default 0 = tracked, not charged). No prices are hard-coded. Each agent-model turn reserves an estimated upper bound and settles actual provider usage before its answer/tool calls reach the loop; idempotency keys include `requestId` and turn number. Failed turns release their reservation. Compute accrual remains a separate idempotent debt that is retried if credits are temporarily insufficient.
 - Never inside a sandbox: Supabase service key, OpenRouter/AI-router secret, B2 credentials, any `process.env` value. Sandbox metadata holds only opaque ids.
 - Network: default egress allow-list is package hosts (npm, PyPI, GitHub); private ranges and link-local/metadata (`169.254.0.0/16`) are always denied. `allow_internet` (admin) opens general internet but still denies private ranges.
 
@@ -36,7 +36,7 @@ One conversation = one E2B sandbox, created lazily on first open, paused when id
 - The web panel has no syntax highlighting and shows the preview in an iframe with an "Open" link; both web and mobile were written without running the apps (no `node_modules` offline).
 
 ## Deploy steps
-1. Apply `supabase/migrations/0025_ai_workspaces.sql` to the **Ilm AI production project** (see note below) via the SQL editor or CLI.
+1. Apply the reviewed shared-project migration set `015–023` from the ilmai.study repository in order, after local tests, production backup and approval. Workspace tables/functions/seeds are included; never replay the archived online `0025` migration.
 2. In Coolify set `E2B_API_KEY`, `E2B_WORKSPACE_TEMPLATE`, and all `B2_*` variables. Workspace startup deliberately returns 503 unless private B2 checkpoint storage is configured; redeploy after setting them.
 3. `E2B_API_KEY=... npm run build:workspace-template`, copy the printed id into `E2B_WORKSPACE_TEMPLATE`.
 4. `E2B_API_KEY=... E2B_WORKSPACE_TEMPLATE=... npm run smoke:workspace` must print `SMOKE PASSED`. The smoke now explicitly opens stdin on the background `cat` command before using `sendStdin`.

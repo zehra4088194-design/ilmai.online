@@ -20,7 +20,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant select,insert,update,delete on tables to authenticated;
   `);
   for (const file of ['0001_init.sql','0002_modes_quiz_suggestions.sql','0004_wallet_security.sql','0022_shared_credit_buckets.sql','0024_usage_pkr_cost_snapshot.sql']) {
-    const sql = await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8');
+    const sql = await readFile(new URL(`../archive/supabase-migrations-archive/${file}`, import.meta.url), 'utf8');
     await db.exec(sql.replace(/create extension if not exists pgcrypto\s*;/gi, ''));
   }
   await db.query('insert into auth.users(id,email) values($1,$2),($3,$4)', [user,'first@example.test',other,'second@example.test']);

@@ -48,7 +48,8 @@ export function normalizeUsdPkrRate(value: unknown): UsdPkrRate {
 export async function getUsdPkrRate(): Promise<UsdPkrRate> {
   try {
     const { data, error } = await adminClient()
-      .from('app_settings')
+      .schema('wallet')
+      .from('settings')
       .select('value')
       .eq('key', 'usd_pkr_rate')
       .maybeSingle();
@@ -61,7 +62,7 @@ export async function getUsdPkrRate(): Promise<UsdPkrRate> {
 
 export async function saveUsdPkrRate(value: UsdPkrRate): Promise<UsdPkrRate> {
   const rate = normalizeUsdPkrRate(value);
-  const { error } = await adminClient().from('app_settings').upsert({
+  const { error } = await adminClient().schema('wallet').from('settings').upsert({
     key: 'usd_pkr_rate',
     value: rate,
     updated_at: new Date().toISOString(),

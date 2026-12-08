@@ -63,7 +63,7 @@ export const POST = handle(async (req: NextRequest) => {
   const newId = randomUUID();
   const costValue = Number(feature.config?.gamma_generation_cost ?? feature.config?.generation_cost ?? 10);
   const charge = isAdmin ? 0 : (Number.isSafeInteger(costValue) && costValue >= 0 ? costValue : 10);
-  const reservation = await db.rpc('reserve_generation', {
+  const reservation = await db.schema('wallet').rpc('reserve_generation', {
     p_id: newId, p_user: profile.id, p_key: body.requestId, p_kind: 'presentation', p_amount: charge,
   });
   if (reservation.error) {
@@ -126,16 +126,16 @@ export const POST = handle(async (req: NextRequest) => {
     });
     data = await response.json().catch(() => ({})) as Record<string, unknown>;
   } catch {
-    await db.rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
+    await db.schema('wallet').rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
     throw new HttpError(503, 'Gamma could not be reached. Your Ilm AI credit reservation was released.', 'gamma_unreachable');
   }
   if (!response.ok) {
-    await db.rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
+    await db.schema('wallet').rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
     throw apiError(response.status, data);
   }
   const gammaGenerationId = typeof data.generationId === 'string' ? data.generationId : '';
   if (!gammaGenerationId || gammaGenerationId.length > 200) {
-    await db.rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
+    await db.schema('wallet').rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
     throw new HttpError(502, 'Gamma did not return a valid generation ID. Your credit reservation was released.', 'gamma_invalid_response');
   }
 
@@ -144,10 +144,10 @@ export const POST = handle(async (req: NextRequest) => {
     language: body.language, exportAs: body.exportAs ?? null, themeId: body.themeId ?? null,
     imageStyle: body.imageStyle, creditsCharged: charge, startedAt: new Date().toISOString(),
   };
-  const { error } = await db.from('generation_requests').update({ result: pending })
+  const { error } = await db.schema('wallet').from('generation_requests').update({ result: pending })
     .eq('id', requestId).eq('user_id', profile.id).eq('status', 'reserved');
   if (error) {
-    await db.rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
+    await db.schema('wallet').rpc('release_generation', { p_id: requestId, p_user: profile.id, p_cancelled: false });
     throw new HttpError(500, 'Gamma started but Ilm AI could not save the job reference. Contact support with the Gamma workspace entry.', 'gamma_reference_save_failed');
   }
   return json({ status: 'pending', generationRequestId: requestId }, {

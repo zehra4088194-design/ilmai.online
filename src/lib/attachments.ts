@@ -1,4 +1,6 @@
+import { resolveReportedUsage } from '@/lib/reported-usage';
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { z } from 'zod';
 import { adminClient } from '@/lib/supabase/admin';
@@ -6,6 +8,10 @@ import { readObject, signedDownloadUrl } from '@/lib/storage/b2';
 import { HttpError } from '@/lib/http';
 import { getAllTextModels } from '@/lib/models';
 import { aiRouterChat } from '@/lib/ai-router';
+import type { AppSettings } from '@/lib/settings';
+import { creditsFor } from '@/lib/credits';
+import { generationEstimate, reserveGeneration, settleGeneration, releaseGeneration } from '@/lib/generations';
+import { logUsage } from '@/lib/usage';
 import {
   type Attachment, ATTACHMENT_PROMPT, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_EXTRACTED_CHARS,
   MAX_TOTAL_TEXT_CHARS, OFFICE_LIMITS, attachmentType, decodeText, sanitizeFilename, validateAttachmentBytes,
@@ -192,7 +198,7 @@ export type PreparedChatAttachments = { content: string | unknown[]; imageAnalys
  * the selected answer model receives only the extracted text, never image_url or image bytes. */
 export async function prepareChatAttachments(
   text: string, ids: string[], userId: string,
-  options: { documents: boolean; isAdmin: boolean },
+  options: { documents: boolean; isAdmin: boolean; settings: AppSettings; reservationKey: string },
 ): Promise<PreparedChatAttachments> {
   const assets = await loadAttachments(ids, userId);
   if (!assets.length) return { content: text, imageAnalysis: null };
@@ -228,30 +234,50 @@ export async function prepareChatAttachments(
     }
     let lastError = '';
     for (const candidate of geminiModels) {
+      const messages = [
+        { role: 'system' as const, content: 'You are Ilm AI Visual Reader. Return faithful, detailed text extraction and visual analysis only. Never invent unreadable details.' },
+        { role: 'user' as const, content: imageParts },
+      ];
+      const maxCredits = generationEstimate(messages, candidate, options.settings, 5000);
+      const key = 'image-understanding:' + createHash('sha256').update(options.reservationKey + ':' + candidate.id).digest('hex');
+      const reservation = await reserveGeneration({ userId, isAdmin: options.isAdmin, kind: 'image_understanding', key, maxCredits });
+      const started = Date.now();
+      let result: Awaited<ReturnType<typeof aiRouterChat>>;
       try {
-        const result = await aiRouterChat({
+        result = await aiRouterChat({
           userId, model: (candidate.id.startsWith('google/') ? candidate.id.slice(7) : candidate.id), routing: { provider: 'gemini' },
-          messages: [
-            { role: 'system', content: 'You are Ilm AI Visual Reader. Return faithful, detailed text extraction and visual analysis only. Never invent unreadable details.' },
-            { role: 'user', content: imageParts },
-          ],
+          messages,
           max_tokens: 5000, temperature: 0.1, timeoutMs: 60000,
         });
-        const extracted = result.choices?.[0]?.message?.content?.trim();
-        if (!extracted) throw new Error('Gemini returned an empty image analysis');
-        imageAnalysis = {
-          model: result.routedModel,
-          promptTokens: result.usage?.prompt_tokens ?? 0,
-          completionTokens: result.usage?.completion_tokens ?? 0,
-          costUsd: result.usage?.cost ?? 0,
-        };
+        if (!result.choices?.[0]?.message?.content?.trim()) throw new Error('Gemini returned an empty image analysis');
+      } catch (error) {
+        await releaseGeneration(reservation, userId);
+        lastError = error instanceof Error ? error.message : String(error);
+        await logUsage({ userId, kind: 'image_understanding', model: candidate.id, provider: 'gemini', status: 'error', error: lastError });
+        continue;
+      }
+      const extracted = result.choices![0].message!.content!.trim();
+      try {
+        // Direct Gemini uses the same model ID without the OpenRouter google/ namespace.
+        if(result.routedModel!==candidate.id&&result.routedModel!==candidate.id.replace(/^google\//,''))throw new HttpError(502,'Image analysis returned an unauthorized model');
+        const measured=resolveReportedUsage(result.usage,candidate);
+        imageAnalysis = { model: result.routedModel,promptTokens:measured.promptTokens,completionTokens:measured.completionTokens,costUsd:measured.costUsd };
+        await settleGeneration({
+          id: reservation, userId,
+          charge: options.isAdmin ? 0 : creditsFor(imageAnalysis.costUsd, imageAnalysis.promptTokens + imageAnalysis.completionTokens, options.settings),
+          usage: { userId, kind: 'image_understanding', model: imageAnalysis.model, provider: 'gemini',
+            promptTokens: imageAnalysis.promptTokens, completionTokens: imageAnalysis.completionTokens,
+            costUsd: imageAnalysis.costUsd, providerUsage: result.usage ?? {}, latencyMs: Date.now() - started,
+            usageDetails: { helper: 'image-analysis', pricingBasis:measured.basis } },
+        });
         parts.push({
           type: 'text',
           text: 'Gemini image analysis (text extracted from the user-attached images; the original images are intentionally not sent to the answer model):\n' + extracted,
         });
         break;
       } catch (error) {
-        lastError = error instanceof Error ? error.message : String(error);
+        await releaseGeneration(reservation, userId);
+        throw error;
       }
     }
     if (!imageAnalysis)

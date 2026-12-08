@@ -2,7 +2,7 @@ import 'server-only';
 import { redirect } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import { createClient, getBearerToken } from '@/lib/supabase/server';
-import { adminClient } from '@/lib/supabase/admin';
+import { adminClient, studyDb } from '@/lib/supabase/admin';
 import { env } from '@/lib/env';
 import { HttpError } from '@/lib/http';
 
@@ -42,16 +42,32 @@ export async function getAuth(): Promise<{ user: User; profile: Profile; isAdmin
   if (userError || !user) return null;
 
   const db = adminClient();
+  // online.profiles = this app's per-user settings. Plan/role come from ilmai.study (public.profiles), credits from the shared wallet.
   const result = await db.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (result.error) throw new HttpError(503, 'Could not load your account. Please try again.', 'profile_unavailable');
   let profile = result.data;
   if (!profile) {
-    // The RPC verifies auth.users, serializes concurrent recovery and grants configured credits once.
-    // Missing profiles are existing-account recoveries, never inferred to be new signups.
+    // The RPC verifies auth.users, serializes concurrent recovery and makes sure the shared wallet exists (signup credits granted once).
+    // Missing profiles are first visits of accounts created on ilmai.study, or recoveries - never inferred to be new signups.
     const recovery = await db.rpc('ensure_user_profile', { p_user: user.id }).single();
     if (recovery.error || !recovery.data) throw new HttpError(503, 'Could not restore your account. Please try again.', 'profile_unavailable');
     profile = recovery.data;
   }
+  const [study, wallet] = await Promise.all([
+    studyDb().from('profiles').select('subscription_tier, role').eq('id', user.id).maybeSingle(),
+    db.schema('wallet').rpc('get_credit_balances', { p_user: user.id }),
+  ]);
+  if (study.error || wallet.error) throw new HttpError(503, 'Could not load your account. Please try again.', 'profile_unavailable');
+  const tier = String(study.data?.subscription_tier ?? 'FREE').toLowerCase();
+  const w = (wallet.data ?? null) as { walletBalance?: number; frozen?: boolean } | null;
+  profile = {
+    ...profile,
+    plan: (tier === 'pro' || tier === 'elite' ? tier : 'free') as Plan,
+    role: study.data?.role === 'admin' ? 'admin' : 'user',
+    credits_balance: Number(w?.walletBalance ?? 0),
+    // a frozen wallet (set when an admin suspends the account) blocks spending too
+    is_banned: Boolean(profile.is_banned) || Boolean(w?.frozen),
+  };
   return { user, profile: profile as Profile, isAdmin: isAdminProfile(profile as Profile) };
 }
 

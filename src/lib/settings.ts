@@ -1,6 +1,6 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
-import { adminClient } from '@/lib/supabase/admin';
+import { adminClient, walletDb } from '@/lib/supabase/admin';
 import { DEFAULT_USD_PKR_RATE, normalizeUsdPkrRate, type UsdPkrRate } from '@/lib/exchange-rate';
 
 export type AppSettings = {
@@ -47,12 +47,22 @@ export const DEFAULT_SETTINGS: AppSettings = {
   usd_pkr_rate: DEFAULT_USD_PKR_RATE,
 };
 
+/** Billing/credit settings are shared with ilmai.study and live in wallet.settings (edit them in ilmai.study admin). */
+export const WALLET_SETTING_KEYS = [
+  'default_credits', 'daily_free_credits', 'credits_per_usd', 'standard_model_multiplier', 'premium_model_multiplier',
+  'min_credits_per_msg', 'usd_pkr_rate',
+] as const;
+
 export const getSettings = unstable_cache(
   async (): Promise<AppSettings> => {
     try {
-      const { data } = await adminClient().from('app_settings').select('key,value');
+      const [{ data }, { data: shared }] = await Promise.all([
+        adminClient().from('app_settings').select('key,value'),
+        walletDb().from('settings').select('key,value'),
+      ]);
       const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
       (data ?? []).forEach((r: { key: string; value: unknown }) => (out[r.key] = r.value));
+      (shared ?? []).forEach((r: { key: string; value: unknown }) => { if ((WALLET_SETTING_KEYS as readonly string[]).includes(r.key)) out[r.key] = r.value; });
       out.usd_pkr_rate = normalizeUsdPkrRate(out.usd_pkr_rate);
       return out as AppSettings;
     } catch {

@@ -21,7 +21,9 @@ const NUM: { key: keyof AppSettings; label: string; hint: string }[] = [
   { key: 'quiz_max_questions', label: 'Max questions per quiz', hint: 'Hard cap for the quiz builder' },
 ];
 
-export function SettingsAdmin({ initial }: { initial: AppSettings }) {
+const SHARED_KEYS: (keyof AppSettings)[] = ['default_credits', 'daily_free_credits', 'credits_per_usd', 'standard_model_multiplier', 'premium_model_multiplier', 'min_credits_per_msg'];
+
+export function SettingsAdmin({ initial, billingUrl }: { initial: AppSettings; billingUrl: string }) {
   const [s, setS] = useState(initial);
   const toast = useToast();
 
@@ -73,9 +75,17 @@ export function SettingsAdmin({ initial }: { initial: AppSettings }) {
       </section>
 
       <section className="card space-y-3 p-4">
-        <p className="font-bold">Credits & limits</p>
+        <p className="font-bold">Shared AI-credit settings</p>
+        <p className="text-sm text-muted-foreground">Manage signup credits, daily top-ups and credit prices in <a href={billingUrl} className="font-semibold text-primary underline">ilmai.study Billing &amp; Credits</a>.</p>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          {NUM.filter(({ key }) => SHARED_KEYS.includes(key)).map(({ key, label }) => <div key={key} className="rounded-xl bg-muted p-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-semibold">{String(s[key])}</dd></div>)}
+        </dl>
+      </section>
+
+      <section className="card space-y-3 p-4">
+        <p className="font-bold">App limits</p>
         <div className="grid gap-4 sm:grid-cols-2">
-          {NUM.map(({ key, label, hint }) => (
+          {NUM.filter(({ key }) => !SHARED_KEYS.includes(key)).map(({ key, label, hint }) => (
             <label key={key} className="block">
               <span className="text-sm font-semibold">{label}</span>
               <div className="mt-1 flex gap-2">

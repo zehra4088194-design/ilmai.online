@@ -3,6 +3,8 @@ export const env = {
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000',
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
   supabaseAnon: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
+  /** ilmai.study base URL: pricing/checkout/billing live there (no trailing slash). */
+  studyAppUrl: (process.env.STUDY_APP_URL ?? 'https://ilmai.study').replace(/\/+$/, ''),
   supabaseService: process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
   aiRouterUrl: process.env.AI_ROUTER_URL ?? '',
   aiRouterSecret: process.env.AI_ROUTER_SECRET ?? '',

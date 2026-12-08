@@ -38,7 +38,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
       <>
         <PageHead title="Overview" />
         <div className="card flex gap-3 p-6"><Database className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
-          <div><p className="font-bold">Database not ready</p><p className="mt-1 text-sm text-muted-foreground">Run <code className="rounded bg-muted px-1.5">supabase/migrations/0001_init.sql</code> in the Supabase SQL editor and check the env variables. ({error?.message ?? 'no data'})</p></div></div>
+          <div><p className="font-bold">Database not ready</p><p className="mt-1 text-sm text-muted-foreground">Run <code className="rounded bg-muted px-1.5">ilmai.study/database/migrations/015–023</code> in the Supabase SQL editor and check the env variables. ({error?.message ?? 'no data'})</p></div></div>
       </>
     );
   }
@@ -50,7 +50,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
   const [qz, at, sg] = await Promise.all([
     db.from('quizzes').select('id', { count: 'exact', head: true }).gte('created_at', since),
     db.from('quiz_attempts').select('score,total').gte('created_at', since).limit(2000),
-    db.from('usage_events').select('id', { count: 'exact', head: true }).eq('kind', 'suggest').gte('created_at', since),
+    db.schema('wallet').from('usage_events').select('id', { count: 'exact', head: true }).eq('app', 'online').eq('kind', 'suggest').gte('created_at', since),
   ]);
   const attempts = (at.data ?? []) as { score: number; total: number }[];
   const avgScore = attempts.length ? Math.round((attempts.reduce((n, a) => n + (a.total ? a.score / a.total : 0), 0) / attempts.length) * 100) : 0;

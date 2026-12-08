@@ -188,7 +188,7 @@ export const POST = handle(async (req: NextRequest) => {
     savedTestId = reservationId;
 
     const usage = { prompt_tokens: totalPromptTokens, completion_tokens: totalCompletionTokens, cost: totalCost };
-    const settlement = await db.rpc('settle_generation', {
+    const settlement = await db.schema('wallet').rpc('settle_generation', {
       p_id: reservationId,
       p_user: profile.id,
       p_charge: amount,
@@ -215,7 +215,7 @@ export const POST = handle(async (req: NextRequest) => {
     return json({ paper, warnings: generated.warnings, creditsCharged: amount, model: actualModel });
   } catch (error) {
     if (!settledSuccessfully) {
-      try { await db.rpc('release_generation', { p_id: reservationId, p_user: profile.id, p_cancelled: false }); } catch { /* best-effort release */ }
+      try { await db.schema('wallet').rpc('release_generation', { p_id: reservationId, p_user: profile.id, p_cancelled: false }); } catch { /* best-effort release */ }
       if (savedTestId) await db.from('test_papers').delete().eq('id', savedTestId).eq('user_id', profile.id);
     }
     if (error instanceof HttpError) throw error;

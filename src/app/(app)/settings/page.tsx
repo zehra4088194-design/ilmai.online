@@ -11,9 +11,9 @@ export default async function Page() {
   const { profile } = await requireUserPage();
   const db=adminClient();
   const [{data:usage},{data:balances,error:balanceError}] = await Promise.all([
-    db.from('usage_events').select('kind,model,credits_used,created_at,status')
-      .eq('user_id', profile.id).order('created_at', { ascending: false }).limit(12),
-    db.rpc('get_credit_balances',{p_user:profile.id}),
+    db.schema('wallet').from('usage_events').select('kind,model,credits_used,created_at,status')
+      .eq('app', 'online').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(12),
+    db.schema('wallet').rpc('get_credit_balances',{p_user:profile.id}),
   ]);
   if(balanceError) throw balanceError;
   const walletAvailable=Math.max(0,Number(balances?.walletBalance??0)-Number(balances?.walletReserved??0));

@@ -24,8 +24,9 @@ export type UsageInput = {
 /** Fire-and-forget analytics row (never throws). */
 export async function logUsage(u: UsageInput) {
   try {
-    await adminClient().from('usage_events').insert({
+    const { error } = await adminClient().schema('wallet').from('usage_events').insert({
       user_id: u.userId,
+      app: 'online',
       kind: u.kind,
       model: u.model ?? null,
       prompt_tokens: u.promptTokens ?? 0,
@@ -43,6 +44,7 @@ export async function logUsage(u: UsageInput) {
       status: u.status ?? 'ok',
       error: u.error?.slice(0, 500) ?? null,
     });
+    if (error) console.error('[usage] failed to log', error);
   } catch (e) {
     console.error('[usage] failed to log', e);
   }
@@ -51,7 +53,7 @@ export async function logUsage(u: UsageInput) {
 /** How many events of a kind a user produced in the last 24 h (used for daily caps on free-model features). */
 export async function countLast24h(userId: string, kind: string) {
   const since = new Date(Date.now() - 864e5).toISOString();
-  const { count } = await adminClient().from('usage_events').select('id', { count: 'exact', head: true })
-    .eq('user_id', userId).eq('kind', kind).gte('created_at', since);
+  const { count } = await adminClient().schema('wallet').from('usage_events').select('id', { count: 'exact', head: true })
+    .eq('app', 'online').eq('user_id', userId).eq('kind', kind).gte('created_at', since);
   return count ?? 0;
 }

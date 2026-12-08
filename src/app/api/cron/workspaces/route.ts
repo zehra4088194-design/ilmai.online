@@ -24,8 +24,11 @@ export async function GET(req: NextRequest) {
   const now = Date.now();
   const result = { paused: 0, expired: 0, purged: 0, failed: 0 };
   const isAdminFor = async (userId: string) => {
-    const { data } = await db.from('profiles').select('role,email').eq('id', userId).maybeSingle();
-    return !!data && isAdminProfile(data as { role: 'user' | 'admin'; email: string | null });
+    const [own, study] = await Promise.all([
+      db.from('profiles').select('email').eq('id', userId).maybeSingle(),
+      db.schema('public').from('profiles').select('role').eq('id', userId).maybeSingle(),
+    ]);
+    return !!own.data && isAdminProfile({ email: (own.data as { email: string | null }).email, role: study.data?.role === 'admin' ? 'admin' : 'user' });
   };
 
   // 1) Idle running workspaces -> checkpoint + pause.

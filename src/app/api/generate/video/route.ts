@@ -105,7 +105,7 @@ export const POST = handle(async (req: NextRequest) => {
   if ((activeJobs ?? 0) >= maxJobs) throw new HttpError(429, 'You already have the maximum number of active video jobs', 'video_job_limit');
 
   const reservationId = randomUUID();
-  const reservation = await db.rpc('reserve_generation', {
+  const reservation = await db.schema('wallet').rpc('reserve_generation', {
     p_id: reservationId, p_user: profile.id, p_key: body.requestId, p_kind: 'video', p_amount: isAdmin ? 0 : creditAmount,
   });
   if (reservation.error) {
@@ -143,7 +143,7 @@ export const POST = handle(async (req: NextRequest) => {
     credits_reserved: reservedAmount,
   }).select('id,status,model,prompt,config,created_at').single();
   if (insertError) {
-    await db.rpc('release_generation', { p_id: reservationId, p_user: profile.id, p_cancelled: false });
+    await db.schema('wallet').rpc('release_generation', { p_id: reservationId, p_user: profile.id, p_cancelled: false });
     throw insertError;
   }
 
@@ -177,7 +177,7 @@ export const POST = handle(async (req: NextRequest) => {
       updated_at: new Date().toISOString(),
     }).eq('id', reservationId).eq('user_id', profile.id).select('id,status,model,prompt,config,created_at').single();
     if (error) throw error;
-    await db.from('generation_requests').update({
+    await db.schema('wallet').from('generation_requests').update({
       result: { videoJobId: reservationId, providerJobId, provider: 'picsart', workflow: 'v1/models' },
     }).eq('id', reservationId).eq('user_id', profile.id).eq('status', 'reserved');
     return json({ job: submitted, duplicate: false }, { status: 202, headers: { 'Cache-Control': 'private, no-store' } });

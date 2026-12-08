@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { env } from '@/lib/env';
-import { refreshUsdPkrRate } from '@/lib/exchange-rate';
+import { getUsdPkrRate } from '@/lib/exchange-rate';
 
 export const dynamic='force-dynamic';
 
@@ -9,7 +9,7 @@ export async function GET(req:NextRequest) {
     return Response.json({error:'Unauthorized'},{status:401});
 
   try {
-    const rate=await refreshUsdPkrRate();
+    const rate=await getUsdPkrRate();
     return Response.json({
       status:'success',rate:rate.usdToPkr,fetchedRate:rate.fetchedRate,
       fetchedAt:rate.fetchedAt,lastUpdated:rate.lastUpdated,mode:rate.mode,
