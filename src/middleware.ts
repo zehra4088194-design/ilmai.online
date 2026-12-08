@@ -40,5 +40,7 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|api/health|api/cron|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$).*)'],
+  // Raw upload is authenticated and owner-checked in its Node route. Exclude
+  // only that endpoint from middleware body buffering (Next 15 defaults to 10 MB).
+  matcher: ['/((?!api/media/[^/]+/upload/?$|_next/static|_next/image|favicon.ico|api/health|api/cron|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$).*)'],
 };

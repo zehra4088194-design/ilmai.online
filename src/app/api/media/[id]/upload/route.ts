@@ -7,7 +7,7 @@ import { requireFeature } from '@/lib/features';
 import { getSettings } from '@/lib/settings';
 import { putObject } from '@/lib/storage/b2';
 import { loadOwnedMedia } from '@/lib/media';
-import { uploadLimits, validateDeclaration } from '@/lib/attachment-validation';
+import { uploadLimits, validateDeclaration, validateAttachmentBytes, OFFICE_LIMITS } from '@/lib/attachment-validation';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -67,26 +67,19 @@ export const POST = handle(async (req: NextRequest, { params }: Ctx) => {
 
   const limits = uploadLimits((await getSettings()).max_upload_mb);
   try {
-    validateDeclaration(asset.mime, asset.size_bytes, limits.maxBytes);
+    const type = validateDeclaration(asset.mime, asset.size_bytes, limits.maxBytes);
+    if (['docx', 'pptx', 'xlsx'].includes(type.ext) && asset.size_bytes > OFFICE_LIMITS.fileBytes)
+      throw new Error('Office attachment exceeds the allowed size.');
   } catch (error) {
     throw new HttpError(400, error instanceof Error ? error.message : 'Invalid upload declaration.', 'upload_invalid');
   }
 
   const bytes = await readBoundedBody(req, asset.size_bytes, limits.maxBytes);
-  try {
-    await putObject(asset.storage_key, bytes, asset.mime);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : 'Unknown storage error';
-    const value = error && typeof error === 'object' ? error as { name?: string; $metadata?: { httpStatusCode?: number; requestId?: string } } : {};
-    console.error('[media/upload] B2 PutObject failed:', {
-      name: value.name ?? 'Error',
-      message: detail,
-      status: value.$metadata?.httpStatusCode ?? null,
-      requestId: value.$metadata?.requestId ?? null,
-      bucketConfigured: true,
-    });
-    throw new HttpError(502, `Backblaze B2 upload failed: ${detail}`, 'storage_upload_failed');
-  }
+  // Reject invalid signatures before writing untrusted bytes to B2. Finalization
+  // still re-reads and performs the full Office/archive checks before publishing.
+  try { validateAttachmentBytes(bytes, asset.mime, asset.size_bytes, limits.maxBytes); }
+  catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Invalid file contents.', 'upload_invalid'); }
+  await putObject(asset.storage_key, bytes, asset.mime);
 
   return json({ ok: true, uploadedBytes: bytes.length }, { headers: { 'Cache-Control': 'private, no-store' } });
 });

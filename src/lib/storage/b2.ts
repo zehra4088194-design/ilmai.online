@@ -1,65 +1,63 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '@/lib/env';
 import { HttpError } from '@/lib/http';
 
+import { normalizeB2Config, classifyB2Failure } from './b2-config';
+
 let _client: S3Client | null = null;
 
-function resolveB2Region(endpoint: string, configuredRegion: string) {
-  let endpointRegion = '';
-  try {
-    const hostname = new URL(endpoint).hostname;
-    endpointRegion = hostname.match(/^s3\.([a-z0-9-]+)\.backblazeb2\.com$/i)?.[1] ?? '';
-  } catch {
-    throw new HttpError(503, 'B2_ENDPOINT must be a valid regional S3 endpoint, for example https://s3.us-west-004.backblazeb2.com.', 'storage_endpoint_invalid');
+/** Validate before creating any pending upload records. No key data reaches clients. */
+export function assertStorageConfigured() {
+  try { return normalizeB2Config(env.b2); }
+  catch (error) {
+    const failure = classifyB2Failure(error);
+    throw new HttpError(failure.status, failure.message, failure.code);
   }
-
-  const configured = configuredRegion.trim();
-  if (!configured || configured.toLowerCase() === 'auto') return endpointRegion || 'us-west-004';
-  if (endpointRegion && configured !== endpointRegion) {
-    throw new HttpError(
-      503,
-      `B2_REGION (${configured}) does not match the region in B2_ENDPOINT (${endpointRegion}). Set both to the same bucket region.`,
-      'storage_region_mismatch',
-    );
-  }
-  return configured;
 }
 
-/** Backblaze B2 through its S3-compatible API. */
-function client() {
-  if (!env.b2.endpoint || !env.b2.keyId || !env.b2.appKey || !env.b2.bucket)
-    throw new HttpError(503, 'Backblaze B2 storage is not configured (B2_* env vars)', 'storage_not_configured');
-  return (_client ??= new S3Client({
-    endpoint: env.b2.endpoint,
-    region: resolveB2Region(env.b2.endpoint, env.b2.region),
+function createB2Client(maxAttempts?: number) {
+  const config = assertStorageConfigured();
+  return new S3Client({
+    endpoint: config.endpoint,
+    region: config.region,
     forcePathStyle: true,
-    credentials: { accessKeyId: env.b2.keyId, secretAccessKey: env.b2.appKey },
-    // B2 rejects the newer default CRC32 checksums – only send them when required
+    credentials: { accessKeyId: config.keyId, secretAccessKey: config.appKey },
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
-  }));
+    ...(maxAttempts === undefined ? {} : { maxAttempts }),
+  });
 }
 
-export const storageConfigured = () => !!(env.b2.endpoint && env.b2.keyId && env.b2.appKey && env.b2.bucket);
+function client() { return (_client ??= createB2Client()); }
+// Keep archive availability based on presence; invalid config must fail on use,
+// not silently disable workspace persistence.
+export const storageConfigured = () => !!(env.b2.endpoint.trim() && env.b2.keyId.trim() && env.b2.appKey.trim() && env.b2.bucket.trim());
+const bucket = () => assertStorageConfigured().bucket;
+
+async function storageOperation<T>(operation: string, fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); }
+  catch (error) {
+    if (error instanceof HttpError) throw error;
+    const failure = classifyB2Failure(error);
+    // Only an allowlisted category and numeric status: no SDK messages or presigned URLs.
+    console.error('[b2]', { operation, code: failure.code, status: failure.status });
+    throw new HttpError(failure.status, failure.message, failure.code);
+  }
+}
 
 export async function putObject(key: string, body: Buffer | Uint8Array, contentType: string) {
-  await client().send(new PutObjectCommand({ Bucket: env.b2.bucket, Key: key, Body: body, ContentType: contentType }));
+  await storageOperation('PutObject', () => client().send(new PutObjectCommand({ Bucket: bucket(), Key: key, Body: body, ContentType: contentType })));
 }
 
 export const deleteObject = (key: string) =>
-  client().send(new DeleteObjectCommand({ Bucket: env.b2.bucket, Key: key }));
+  storageOperation('DeleteObject', () => client().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key })));
 
 /** Time-limited URL to READ a private object. */
 export const signedDownloadUrl = (key: string, expiresIn = 3600) =>
-  getSignedUrl(client(), new GetObjectCommand({ Bucket: env.b2.bucket, Key: key }), { expiresIn });
-
-/** Browser credentials can only ever write quarantine keys, never a published object. */
-export const signedUploadUrl = (key: string, contentType: string, expiresIn = 300) => {
-  if (!key.startsWith('staging/')) throw new Error('Browser uploads must be quarantined');
-  return getSignedUrl(client(), new PutObjectCommand({ Bucket: env.b2.bucket, Key: key, ContentType: contentType }), { expiresIn });
-};
+  storageOperation('sign download', () => getSignedUrl(client(), new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn }));
 
 /** Short-lived upload capability for a server-authorized generated asset; never exposed to browsers. */
 export const signedGeneratedUploadUrl = (key: string, contentType: string, expiresIn = 300) => {
@@ -67,11 +65,11 @@ export const signedGeneratedUploadUrl = (key: string, contentType: string, expir
     throw new Error('Generated upload keys must use an owned generated media path');
   if (!['image/png','image/jpeg','image/webp','image/avif','video/mp4','video/webm'].includes(contentType))
     throw new Error('Unsupported generated media content type');
-  return getSignedUrl(client(), new PutObjectCommand({ Bucket: env.b2.bucket, Key: key, ContentType: contentType }), { expiresIn });
+  return storageOperation('sign generated upload', () => getSignedUrl(client(), new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType }), { expiresIn }));
 };
 
 export const headObject = (key: string) =>
-  client().send(new HeadObjectCommand({ Bucket: env.b2.bucket, Key: key }));
+  storageOperation('HeadObject', () => client().send(new HeadObjectCommand({ Bucket: bucket(), Key: key })));
 
 /** Bounded, ETag-pinned private archive read used by per-conversation workspaces. */
 export async function getObjectBytes(key: string, maxBytes: number): Promise<Buffer> {
@@ -82,10 +80,10 @@ export async function getObjectBytes(key: string, maxBytes: number): Promise<Buf
   if (size === 0) return Buffer.alloc(0);
   if (!head.ETag) throw new HttpError(502, 'Storage did not return an object version', 'storage_version_missing');
 
-  const result = await client().send(new GetObjectCommand({
-    Bucket: env.b2.bucket, Key: key, IfMatch: head.ETag, VersionId: head.VersionId,
+  const result = await storageOperation('GetObject', () => client().send(new GetObjectCommand({
+    Bucket: bucket(), Key: key, IfMatch: head.ETag, VersionId: head.VersionId,
     Range: `bytes=0-${size - 1}`,
-  }));
+  })));
   if (!result.Body) throw new HttpError(502, 'Stored object could not be read', 'storage_object_empty');
   const reader = result.Body.transformToWebStream().getReader();
   const chunks: Uint8Array[] = [];
@@ -103,6 +101,8 @@ export async function getObjectBytes(key: string, maxBytes: number): Promise<Buf
     }
     if (received !== size) throw new HttpError(502, 'Stored object download was incomplete', 'storage_object_incomplete');
     return Buffer.concat(chunks, received);
+  } catch (error) {
+    return await storageOperation('read body', async () => { throw error; });
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
@@ -117,10 +117,10 @@ export async function readObject(key: string, expectedSize: number, mime: string
   if (head.ContentType?.split(';')[0].trim().toLowerCase() !== mime || head.ContentEncoding)
     throw new HttpError(400, 'Uploaded file MIME type does not match its declaration');
   if (!head.ETag) throw new HttpError(400, 'Storage did not return an object version');
-  const result = await client().send(new GetObjectCommand({
-    Bucket: env.b2.bucket, Key: key, IfMatch: head.ETag, VersionId: head.VersionId,
-    Range: `bytes=0-${expectedSize}`, // at most the declared size plus one sentinel byte
-  }));
+  const result = await storageOperation('GetObject', () => client().send(new GetObjectCommand({
+    Bucket: bucket(), Key: key, IfMatch: head.ETag, VersionId: head.VersionId,
+    Range: `bytes=0-${expectedSize - 1}`, // inclusive last byte; never request past EOF
+  })));
   if (!result.Body) throw new HttpError(400, 'Uploaded file is empty');
   const reader = result.Body.transformToWebStream().getReader();
   const chunks: Uint8Array[] = [];
@@ -138,8 +138,79 @@ export async function readObject(key: string, expectedSize: number, mime: string
     }
     if (size !== expectedSize) throw new HttpError(400, 'Uploaded file is incomplete');
     return Buffer.concat(chunks, size);
+  } catch (error) {
+    return await storageOperation('read body', async () => { throw error; });
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
+}
+
+/** Explicit admin-only probe. No user data, DB rows or presigned URLs are created.
+ * One attempt per write; remove the exact new version, not unrelated objects.
+ */
+export async function probeB2Storage(userId: string) {
+  const config = assertStorageConfigured();
+  const probeClient = createB2Client(1);
+  const bytes = Buffer.from('ilmAI private storage diagnostic\n', 'utf8');
+  const steps: { prefix: string; operation: string; ok: boolean; code?: string; message?: string }[] = [];
+  try {
+    for (const prefix of ['staging', 'attachments']) {
+      const key = `${prefix}/${userId}/diagnostic-${randomUUID()}.txt`;
+      let version: string | undefined;
+      let operation = 'PutObject';
+      try {
+        const written = await storageOperation('probe PutObject', () => probeClient.send(new PutObjectCommand({ Bucket: config.bucket, Key: key, Body: bytes, ContentType: 'text/plain' }), { abortSignal: AbortSignal.timeout(15000) }));
+        version = written.VersionId;
+        steps.push({ prefix, operation, ok: true });
+        operation = 'HeadObject';
+        const head = await storageOperation('probe HeadObject', () => probeClient.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key, VersionId: version }), { abortSignal: AbortSignal.timeout(15000) }));
+        version ??= head.VersionId;
+        if (head.ContentLength !== bytes.length || head.ContentType !== 'text/plain' || !head.ETag) throw new HttpError(502, 'B2 returned unexpected test-object metadata.', 'storage_probe_mismatch');
+        steps.push({ prefix, operation, ok: true });
+        operation = 'GetObject';
+        const result = await storageOperation('probe GetObject', () => probeClient.send(new GetObjectCommand({ Bucket: config.bucket, Key: key, VersionId: version, IfMatch: head.ETag, Range: `bytes=0-${bytes.length - 1}` }), { abortSignal: AbortSignal.timeout(15000) }));
+        if (!result.Body) throw new HttpError(502, 'B2 did not return the test object.', 'storage_probe_mismatch');
+        const reader = result.Body.transformToWebStream().getReader();
+        let received = 0;
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (received + value.byteLength > bytes.length || !Buffer.from(value).equals(bytes.subarray(received, received + value.byteLength)))
+              throw new HttpError(502, 'B2 returned incorrect test bytes.', 'storage_probe_mismatch');
+            received += value.byteLength;
+          }
+        } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+        if (received !== bytes.length || result.ETag !== head.ETag || result.ContentLength !== bytes.length)
+          throw new HttpError(502, 'B2 returned incomplete test bytes.', 'storage_probe_mismatch');
+        steps.push({ prefix, operation, ok: true });
+      } catch (error) {
+        const failure = error instanceof HttpError ? { code: error.code ?? 'storage_probe_failed', message: error.message } : classifyB2Failure(error);
+        steps.push({ prefix, operation, ok: false, code: failure.code, message: failure.message });
+      } finally {
+        // A failed PUT may have committed despite a lost response. Attempt a HEAD
+        // for only our random probe key; never delete any pre-existing user object.
+        if (!version) {
+          try {
+            const head = await probeClient.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }), { abortSignal: AbortSignal.timeout(10000) });
+            version = head.VersionId;
+          } catch { /* cleanup uncertainty is reported below */ }
+        }
+        if (version) {
+          try {
+            await storageOperation('probe DeleteObject', () => probeClient.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key, VersionId: version }), { abortSignal: AbortSignal.timeout(15000) }));
+            steps.push({ prefix, operation: 'DeleteObject', ok: true });
+          } catch (error) {
+            const failure = error instanceof HttpError ? { code: error.code ?? 'storage_probe_cleanup_failed', message: error.message } : classifyB2Failure(error);
+            steps.push({ prefix, operation: 'DeleteObject', ok: false, code: failure.code, message: failure.message });
+          }
+        } else {
+          steps.push({ prefix, operation: 'DeleteObject', ok: false, code: 'storage_probe_cleanup_unconfirmed', message: 'No test-object version was returned. Cleanup cannot be confirmed; inspect diagnostic-* objects in this prefix if a write may have succeeded.' });
+        }
+      }
+      if (steps.some((step) => !step.ok)) break;
+    }
+    return { ok: steps.length === 8 && steps.every((step) => step.ok), steps };
+  } finally { probeClient.destroy(); }
 }

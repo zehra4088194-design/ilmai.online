@@ -5,7 +5,8 @@ import { handle, HttpError, json } from '@/lib/http';
 import { requireUserApi } from '@/lib/auth';
 import { requireFeature } from '@/lib/features';
 import { getSettings } from '@/lib/settings';
-import { storageConfigured } from '@/lib/storage/b2';
+import { assertStorageConfigured } from '@/lib/storage/b2';
+import { ATTACHMENT_UPLOAD_PROTOCOL } from '@/lib/storage/upload-protocol';
 import { adminClient } from '@/lib/supabase/admin';
 import { attachmentType, OFFICE_LIMITS, sanitizeFilename, uploadLimits, validateDeclaration } from '@/lib/attachment-validation';
 
@@ -15,12 +16,12 @@ export const dynamic = 'force-dynamic';
 export const GET = handle(async () => {
   const { profile, isAdmin } = await requireUserApi();
   await requireFeature('file_upload', profile.plan, isAdmin);
-  return json(uploadLimits((await getSettings()).max_upload_mb), { headers: { 'Cache-Control': 'private, no-store' } });
+  return json({ ...uploadLimits((await getSettings()).max_upload_mb), uploadProtocol: ATTACHMENT_UPLOAD_PROTOCOL }, { headers: { 'Cache-Control': 'private, no-store' } });
 });
 
 const Body = z.object({ mime: z.string().max(160), size: z.number().int().positive(), name: z.string().max(255).optional() });
 
-/** Browser PUTs only into quarantine, then PATCHes /api/media/:id to verify and publish. */
+/** Reserve a private staging key; the browser sends bytes to the same-origin upload API. */
 export const POST = handle(async (req: NextRequest) => {
   const { profile, isAdmin } = await requireUserApi();
   await requireFeature('file_upload', profile.plan, isAdmin);
@@ -37,13 +38,7 @@ export const POST = handle(async (req: NextRequest) => {
     throw new HttpError(size > maxUploadBytes || overTextLimit ? 413 : 400, e instanceof Error ? e.message : 'Invalid file');
   }
 
-  if (!storageConfigured()) {
-    throw new HttpError(
-      503,
-      'File storage is not configured yet. Add B2_ENDPOINT, B2_REGION, B2_KEY_ID, B2_APPLICATION_KEY and B2_BUCKET in Coolify, then redeploy.',
-      'storage_not_configured',
-    );
-  }
+  assertStorageConfigured();
 
   const key = `staging/${profile.id}/${randomUUID()}.${type.ext}`;
   const { data, error } = await adminClient().from('media_assets')
@@ -55,5 +50,5 @@ export const POST = handle(async (req: NextRequest) => {
     });
     throw new HttpError(503, 'Supabase could not create the upload record. Check the media_assets table and service-role configuration.', 'upload_record_failed');
   }
-  return json({ assetId: data.id }, { headers: { 'Cache-Control': 'private, no-store' } });
+  return json({ assetId: data.id, uploadProtocol: ATTACHMENT_UPLOAD_PROTOCOL }, { headers: { 'Cache-Control': 'private, no-store' } });
 });
