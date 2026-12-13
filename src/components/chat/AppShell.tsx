@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -53,10 +53,47 @@ export function AppShell({ user, features, announcement, banner, children }: {
     if (r.ok) setFolders((await r.json()).folders);
   }, []);
 
+  const walletRequest = useRef<{ controller: AbortController; promise: Promise<void> } | null>(null);
   const refreshMe = useCallback(async () => {
-    const r = await fetch('/api/me', { cache: 'no-store' });
-    if (r.ok) setCredits((await r.json()).credits);
-  }, []);
+    if (walletRequest.current) return walletRequest.current.promise;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    const promise = (async () => {
+      try {
+        const r = await fetch('/api/me', { cache: 'no-store', signal: controller.signal });
+        if (!r.ok) return;
+        const account = await r.json();
+        if (!controller.signal.aborted && account.id === user.id && typeof account.credits === 'number' && Number.isFinite(account.credits)) {
+          setCredits(account.credits);
+        }
+      } catch {
+        // A transient network error must not reset the shared balance.
+      } finally {
+        window.clearTimeout(timeout);
+        if (walletRequest.current?.controller === controller) walletRequest.current = null;
+      }
+    })();
+    walletRequest.current = { controller, promise };
+    return promise;
+  }, [user.id]);
+
+  // Foreground-only automatic balance refresh. Keep explicit refresh after AI operations.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void refreshMe();
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 5000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      walletRequest.current?.controller.abort();
+      walletRequest.current = null;
+    };
+  }, [refreshMe]);
 
   useEffect(() => { refreshConversations(); refreshFolders(); }, [refreshConversations, refreshFolders]);
   useEffect(() => { if (appearanceLoaded) { try { if (!localStorage.getItem('ilm-appearance') && user.appearance) updateAppearance({ ...DEFAULT_APPEARANCE, ...user.appearance }); } catch { if (user.appearance) updateAppearance({ ...DEFAULT_APPEARANCE, ...user.appearance }); } } }, [appearanceLoaded, user.appearance, updateAppearance]);
