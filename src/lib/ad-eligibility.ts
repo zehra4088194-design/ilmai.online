@@ -18,8 +18,11 @@ type Wallet = {
 export function explicitFree(id: string, study: StudyProfile | null, wallet: Wallet | null) {
   return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) &&
     study?.id === id && study.subscription_tier === 'FREE' && roles.has(study.role) &&
-    study.subscription_expires_at === null && study.sponsored_institution_name === null &&
-    wallet?.frozen === false && wallet.planId === null &&
+    study.subscription_expires_at === null && study.sponsored_institution_name === null && noPlan(wallet);
+}
+
+function noPlan(wallet: Wallet | null) {
+  return wallet?.frozen === false && wallet.planId === null &&
     wallet.periodStart === null && wallet.periodEnd === null &&
     wallet.planBalance === 0 && wallet.planReserved === 0;
 }
@@ -32,9 +35,8 @@ function ended(start: unknown, end: unknown, now: number) {
 
 // A restored plan may precede the Study profile update. Require complete,
 // owner-scoped evidence from both ledgers, even for a zero-credit plan.
-export async function adDecision(id: string, candidate: boolean, startedAt: number) {
-  const off = { adEligible: false, adVerifiedAt: null };
-  if (!candidate) return off;
+export async function clearAdHistory(id: string, candidate: boolean, startedAt: number) {
+  if (!candidate) return false;
   try {
     const signal = AbortSignal.timeout(1500);
     const [subscriptions, payments] = await Promise.all([
@@ -47,7 +49,7 @@ export async function adDecision(id: string, candidate: boolean, startedAt: numb
     ]);
     if (subscriptions.error || payments.error ||
         !Array.isArray(subscriptions.data) || subscriptions.data.length !== subscriptions.count ||
-        !Array.isArray(payments.data) || payments.data.length !== payments.count) return off;
+        !Array.isArray(payments.data) || payments.data.length !== payments.count) return false;
 
     // An overdue "active" row is unresolved. Only fully closed history is safe.
     const clearSubscriptions = subscriptions.data.every(row =>
@@ -57,11 +59,17 @@ export async function adDecision(id: string, candidate: boolean, startedAt: numb
     const clearPayments = payments.data.every(row =>
       row.user_id === id && (['failed', 'cancelled', 'refunded'].includes(row.status) ||
         (['paid', 'partially_refunded'].includes(row.status) && ended(row.period_start, row.period_end, startedAt))));
-    const age = Date.now() - startedAt;
-    if (!clearSubscriptions || !clearPayments || !(age >= 0 && age < MAX_AGE_MS)) return off;
-    return { adEligible: true, adVerifiedAt: startedAt };
+    return clearSubscriptions && clearPayments;
   } catch {
     // An optional ad lookup must never prevent an account/credit refresh.
-    return off;
+    return false;
   }
+}
+
+// The balance read for displayed credits can already reflect a restore that
+// was not visible during authentication. Never approve conflicting snapshots.
+export function adDecision(historyClear: boolean, balances: Wallet | null, startedAt: number) {
+  const age = Date.now() - startedAt;
+  const adEligible = historyClear === true && noPlan(balances) && age >= 0 && age < MAX_AGE_MS;
+  return { adEligible, adVerifiedAt: adEligible ? startedAt : null };
 }

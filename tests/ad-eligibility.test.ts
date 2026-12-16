@@ -110,6 +110,13 @@ describe('GET /api/me verifies ads independently of the displayed plan', () => {
       db.payments.mockResolvedValueOnce(result);
       expect(await me()).toMatchObject({ ...off, credits: 37 });
     }
-    expect(await adDecision(id, true, Date.now() - 10_001)).toEqual(off);
+    expect(adDecision(true, wallet, Date.now() - 10_001)).toEqual(off);
+  });
+  it('rejects a plan restored between auth and the balance read, preserving the new credits', async () => {
+    db.rpc.mockResolvedValueOnce({ data: wallet })
+      .mockResolvedValueOnce({ data: { ...wallet, planId: 'newly-restored', planBalance: 12 } });
+    expect(await me()).toMatchObject({ ...off, credits: 49, plan: 'free' });
+    db.rpc.mockResolvedValueOnce({ data: wallet }).mockResolvedValueOnce({ data: null });
+    expect(await me()).toMatchObject({ ...off, credits: 0 });
   });
 });

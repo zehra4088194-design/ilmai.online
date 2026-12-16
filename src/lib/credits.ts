@@ -28,12 +28,17 @@ export function creditsFor(costUsd: number, totalTokens: number, s: AppSettings,
 
 /** Available credits across the current plan allowance and permanent wallet. */
 export async function getAvailableCredits(userId: string) {
+  return (await getAvailableCreditSnapshot(userId)).credits;
+}
+
+/** Keep the same read available to server-side callers that also check the plan. */
+export async function getAvailableCreditSnapshot(userId: string) {
   const { data, error } = await adminClient().schema('wallet').rpc('get_credit_balances', { p_user: userId });
   if (error) throw error;
-  if (!data || data.frozen) return 0;
+  if (!data || data.frozen) return { credits: 0, balances: null };
   const wallet = Math.max(0, Number(data.walletBalance ?? 0) - Number(data.walletReserved ?? 0));
   const plan = Math.max(0, Number(data.planBalance ?? 0) - Number(data.planReserved ?? 0));
-  return wallet + plan;
+  return { credits: wallet + plan, balances: data };
 }
 
 /** Atomic debit: current plan credits first, then permanent wallet credits. */
@@ -48,4 +53,3 @@ export async function chargeCredits(userId: string, amount: number, reason: stri
   }
   return data as CreditChargeResult;
 }
-
