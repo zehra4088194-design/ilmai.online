@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import { createClient, getBearerToken } from '@/lib/supabase/server';
 import { adminClient, studyDb } from '@/lib/supabase/admin';
+import { explicitFree } from '@/lib/ad-eligibility';
 import { env } from '@/lib/env';
 import { HttpError } from '@/lib/http';
 
@@ -31,7 +32,7 @@ export const isAdminProfile = (p: Pick<Profile, 'role' | 'email'>) =>
   p.role === 'admin' || (!!p.email && env.adminEmails.includes(p.email.toLowerCase()));
 
 /** Returns the signed-in user + profile, or null. */
-export async function getAuth(): Promise<{ user: User; profile: Profile; isAdmin: boolean } | null> {
+export async function getAuth(): Promise<{ user: User; profile: Profile; isAdmin: boolean; adCandidate: boolean } | null> {
   const supabase = await createClient();
   // Web requests use the cookie session; native mobile requests supply a Supabase JWT.
   // getUser(token) verifies the JWT with Supabase Auth rather than trusting decoded claims.
@@ -54,7 +55,7 @@ export async function getAuth(): Promise<{ user: User; profile: Profile; isAdmin
     profile = recovery.data;
   }
   const [study, wallet] = await Promise.all([
-    studyDb().from('profiles').select('subscription_tier, role').eq('id', user.id).maybeSingle(),
+    studyDb().from('profiles').select('id, subscription_tier, role, subscription_expires_at, sponsored_institution_name').eq('id', user.id).maybeSingle(),
     db.schema('wallet').rpc('get_credit_balances', { p_user: user.id }),
   ]);
   if (study.error || wallet.error) throw new HttpError(503, 'Could not load your account. Please try again.', 'profile_unavailable');
@@ -68,7 +69,12 @@ export async function getAuth(): Promise<{ user: User; profile: Profile; isAdmin
     // a frozen wallet (set when an admin suspends the account) blocks spending too
     is_banned: Boolean(profile.is_banned) || Boolean(w?.frozen),
   };
-  return { user, profile: profile as Profile, isAdmin: isAdminProfile(profile as Profile) };
+  const isAdmin = isAdminProfile(profile as Profile);
+  const adCandidate = !isAdmin && !user.is_anonymous && !!user.email &&
+    !env.adminEmails.includes(user.email.toLowerCase()) &&
+    result.data?.id === user.id && result.data.is_banned === false &&
+    explicitFree(user.id, study.data, wallet.data);
+  return { user, profile: profile as Profile, isAdmin, adCandidate };
 }
 
 /** For pages / layouts: redirects to /login when signed out. */
