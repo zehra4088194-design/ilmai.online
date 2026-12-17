@@ -1,0 +1,775 @@
+diff --git a/docs/B2_UPLOAD_REPAIR.md b/docs/B2_UPLOAD_REPAIR.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..e5d76e42b78583298aa1184d3b2676681322d010
+--- /dev/null
++++ b/docs/B2_UPLOAD_REPAIR.md
+@@ -0,0 +1,111 @@
++# Backblaze B2 attachment repair
++
++This is a narrow Online-only patch. It applies to both the current main commit
++`06670773fe0f31d32b67791de054d74986f7a1db` and the combined-wallet review commit
++`1dc5b24cefe3861271ca5552e42b770ba1048c4a` (the seven modified files have identical Git blobs).
++It does not require the wallet migration, a Supabase schema change or an AI Worker change.
++For an urgent upload-only hotfix, use the existing production base; do not merge the
++wallet draft just to fix uploads. Reconcile the hotfix into the wallet branch separately.
++
++## Why the screenshot matters
++
++The old error explicitly describes a browser-to-B2 CORS failure. Both current source
++branches already use an authenticated same-origin server upload. The deployed browser
++may still be using an older release or stale asset; the deployed commit could not be
++verified here. The new patch adds a protocol marker to distinguish releases, validates
++configuration before creating a pending media row, classifies server-side storage errors,
++and avoids Next 15 middleware buffering on the raw upload route. The attachment route
++still verifies authentication, ownership, feature access, declared MIME, size and bytes.
++The finalization route still verifies stored bytes and publishes only validated data.
++
++## Apply and test locally
++
++From a clean clone of ilmai.online on the intended base:
++
++```
++git apply --check /path/to/ilmAI-online-b2-fix.patch
++git apply /path/to/ilmAI-online-b2-fix.patch
++npm ci
++npm run typecheck
++npm test
++npm run build
++```
++
++`npm test` includes `tests/b2-upload.test.ts`. Review the diff and commit/push only after
++checks pass. The previous combined Study/Online release is a separate change; do not
++run its SQL or switch database configuration as part of this B2-only fix.
++
++## Coolify: after deploying the tested patch
++
++1. Confirm that the Online resource is building the intended branch and commit.
++   Runtime variables (not NEXT_PUBLIC variables):
++
++```
++B2_ENDPOINT=https://s3.<actual-bucket-region>.backblazeb2.com
++B2_REGION=auto
++B2_BUCKET=<actual bucket name, not bucket ID>
++B2_KEY_ID=<application key ID>
++B2_APPLICATION_KEY=<application key>
++```
++
++   Use the endpoint shown for the private bucket, not the Native B2 download URL.
++   The app accepts a bare endpoint and a matching bucket endpoint and canonicalizes it.
++   Do not use a master application key. Use a manually created read/write key scoped
++   to the intended private bucket, with the necessary readFiles/writeFiles/deleteFiles
++   capabilities, and allow bucket listing as recommended by Backblaze for SDK compatibility.
++   Do not use a filename restriction that blocks staging/, attachments/ or other
++   prefixes already used by the app. Do not make the bucket public. No new CORS rule
++   is necessary for this server-to-server upload transport.
++2. Redeploy, including the new browser bundle. Visit `https://ilmai.online/api/health`:
++   expect `uploadProtocol: "same-origin-b2-v2"`. A missing marker indicates the patched
++   release is not being served. This marker alone is not a real B2 connectivity test.
++   Hard-refresh the chat (Ctrl+Shift+R), or use a fresh private window.
++3. As a signed-in admin, go to `/admin/media`, select **Run storage test**. It writes
++   synthetic tiny private objects in staging and attachments under the admin UUID,
++   checks their metadata and exact bytes, and removes the exact new B2 versions. No
++   customer object or database record is created/modified. If write/read/cleanup
++   fails, it reports the failed stage; do not call the test successful. A network
++   failure can leave a diagnostic object; check for diagnostic-* objects only if
++   cleanup could not be confirmed. Never bulk-delete existing assets.
++4. In a disposable signed-in user account, attach a real small JPEG, then PDF/TXT and
++   an allowed >10 MiB file. Network requests should be `POST /api/media/upload-url`,
++   `POST /api/media/<uuid>/upload`, `PATCH /api/media/<uuid>` on ilmai.online. Check
++   that the attachment appears, opens via a fresh signed download, and is readable
++   by chat. Test wrong MIME, oversized, and another user's asset ID (must fail).
++   The app has a 20 MiB hard maximum, lower admin limits and stricter office/text limits.
++   A reverse-proxy HTTP 413 must be resolved in that proxy's actual configuration,
++   not by removing app size limits. A server transport failure is not B2 CORS.
++5. If the admin test shows a specific error, use its category to diagnose:
++
++| Code | Check |
++| --- | --- |
++| storage_not_configured | Runtime variables exist in the running container. |
++| storage_endpoint_invalid / storage_region_mismatch | Regional S3 endpoint and bucket region. |
++| storage_credentials_rejected | Manually created application key ID/key pair, not master key. |
++| storage_signature_rejected | Key pair, exact endpoint/region and server UTC clock. |
++| storage_bucket_or_region | Correct bucket name and region. |
++| storage_permission_denied | Read/write/delete capabilities, bucket scope and prefix. |
++| storage_unreachable / storage_timeout | Container DNS, outbound TCP 443, TLS, network/proxy timeouts. |
++| storage_probe_mismatch | Actual bytes or metadata differ; inspect server logs. |
++| upload_record_failed | Existing media_assets table/service-role configuration, not B2. |
++
++Do not paste credentials, signed URLs, or full environment dumps into chat/GitHub.
++Existing signed generated-media uploads and private read URLs remain supported.
++Existing B2 objects may have older versions; the diagnostic removes only its own
++new exact versions. This patch does not redesign production account-deletion or
++bucket lifecycle cleanup.
++
++Official references:
++- https://www.backblaze.com/docs/cloud-storage-call-the-s3-compatible-api
++- https://www.backblaze.com/docs/cloud-storage-s3-compatible-app-keys
++- https://www.backblaze.com/apidocs/s3-delete-object
++- https://nextjs.org/docs/15/pages/api-reference/config/next-config-js/middlewareClientMaxBodySize
++
++## Verification boundary
++
++The offline harness ran the real new configuration, protocol, storage module and route
++code with a fake SDK/auth/database and minimal Zod shim. It is not a real Next.js
++request pipeline, real provider test, real authentication test or full build. Pure
++helpers pass strict TypeScript checking. Full dependencies could not be fetched in
++this environment (DNS unavailable), so the complete app typecheck/build, Next matcher
++compilation and real browser/B2 smoke test are required before production use.
+diff --git a/src/app/admin/media/page.tsx b/src/app/admin/media/page.tsx
+index 0248c67ca17507f747002aa55bd94a4992ad5308..cf4ba8b2aafdec48748fcabe150fca8efffea4e8 100644
+--- a/src/app/admin/media/page.tsx
++++ b/src/app/admin/media/page.tsx
+@@ -1,5 +1,6 @@
+ import { adminClient } from '@/lib/supabase/admin';
+ import { storageConfigured } from '@/lib/storage/b2';
++import { B2StorageCheck } from '@/components/admin/B2StorageCheck';
+ import { PageHead } from '@/components/admin/AdminShell';
+ import { MediaAdmin, type AdminMedia } from '@/components/admin/MediaAdmin';
+ 
+@@ -13,6 +14,7 @@ export default async function Page() {
+     <>
+       <PageHead title="Media (Backblaze B2)" sub="Everything generated or uploaded by users. Files are private; thumbnails use short-lived signed URLs." />
+       {!storageConfigured() && <div className="card mb-4 border-warning/40 p-4 text-sm"><b>B2 is not configured.</b> Set <code>B2_ENDPOINT, B2_REGION, B2_KEY_ID, B2_APPLICATION_KEY, B2_BUCKET</code> (see docs/SETUP.md).</div>}
++      <B2StorageCheck />
+       <MediaAdmin initial={items} />
+     </>
+   );
+diff --git a/src/app/api/admin/media/check/route.ts b/src/app/api/admin/media/check/route.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..661c717acb65e34f308d7e04742743cfb4ea488b
+--- /dev/null
++++ b/src/app/api/admin/media/check/route.ts
+@@ -0,0 +1,15 @@
++import { requireAdminApi } from '@/lib/auth';
++import { handle, HttpError, json } from '@/lib/http';
++import { probeB2Storage } from '@/lib/storage/b2';
++
++export const runtime = 'nodejs';
++export const dynamic = 'force-dynamic';
++
++/** Explicit admin action; never run a write probe on GET, health checks, or page load. */
++export const POST = handle(async (req: Request) => {
++  const { profile } = await requireAdminApi();
++  if (req.headers.get('sec-fetch-site') === 'cross-site' || req.headers.get('content-type')?.split(';')[0].trim() !== 'application/json')
++    throw new HttpError(400, 'Use the admin storage test from Ilm AI.');
++  const result = await probeB2Storage(profile.id);
++  return json(result, { headers: { 'Cache-Control': 'private, no-store' } });
++});
+diff --git a/src/app/api/health/route.ts b/src/app/api/health/route.ts
+index 329362dd0567115bdeae12545798fa611cc6a47b..62309bc0614dd77f158055728a54445140f3f2d8 100644
+--- a/src/app/api/health/route.ts
++++ b/src/app/api/health/route.ts
+@@ -1,2 +1,4 @@
++import { ATTACHMENT_UPLOAD_PROTOCOL } from '@/lib/storage/upload-protocol';
++
+ export const dynamic = 'force-dynamic';
+-export const GET = () => Response.json({ ok: true, time: new Date().toISOString() });
++export const GET = () => Response.json({ ok: true, time: new Date().toISOString(), uploadProtocol: ATTACHMENT_UPLOAD_PROTOCOL }, { headers: { 'Cache-Control': 'no-store' } });
+diff --git a/src/app/api/media/[id]/upload/route.ts b/src/app/api/media/[id]/upload/route.ts
+index d59922b0880cfff5080f5a86245a39a1ac39f270..1f19a0e45d30f59eaa92d75036621fdae6681070 100644
+--- a/src/app/api/media/[id]/upload/route.ts
++++ b/src/app/api/media/[id]/upload/route.ts
+@@ -7,7 +7,7 @@ import { requireFeature } from '@/lib/features';
+ import { getSettings } from '@/lib/settings';
+ import { putObject } from '@/lib/storage/b2';
+ import { loadOwnedMedia } from '@/lib/media';
+-import { uploadLimits, validateDeclaration } from '@/lib/attachment-validation';
++import { uploadLimits, validateDeclaration, validateAttachmentBytes, OFFICE_LIMITS } from '@/lib/attachment-validation';
+ 
+ export const runtime = 'nodejs';
+ export const dynamic = 'force-dynamic';
+@@ -67,26 +67,19 @@ export const POST = handle(async (req: NextRequest, { params }: Ctx) => {
+ 
+   const limits = uploadLimits((await getSettings()).max_upload_mb);
+   try {
+-    validateDeclaration(asset.mime, asset.size_bytes, limits.maxBytes);
++    const type = validateDeclaration(asset.mime, asset.size_bytes, limits.maxBytes);
++    if (['docx', 'pptx', 'xlsx'].includes(type.ext) && asset.size_bytes > OFFICE_LIMITS.fileBytes)
++      throw new Error('Office attachment exceeds the allowed size.');
+   } catch (error) {
+     throw new HttpError(400, error instanceof Error ? error.message : 'Invalid upload declaration.', 'upload_invalid');
+   }
+ 
+   const bytes = await readBoundedBody(req, asset.size_bytes, limits.maxBytes);
+-  try {
+-    await putObject(asset.storage_key, bytes, asset.mime);
+-  } catch (error) {
+-    const detail = error instanceof Error ? error.message : 'Unknown storage error';
+-    const value = error && typeof error === 'object' ? error as { name?: string; $metadata?: { httpStatusCode?: number; requestId?: string } } : {};
+-    console.error('[media/upload] B2 PutObject failed:', {
+-      name: value.name ?? 'Error',
+-      message: detail,
+-      status: value.$metadata?.httpStatusCode ?? null,
+-      requestId: value.$metadata?.requestId ?? null,
+-      bucketConfigured: true,
+-    });
+-    throw new HttpError(502, `Backblaze B2 upload failed: ${detail}`, 'storage_upload_failed');
+-  }
++  // Reject invalid signatures before writing untrusted bytes to B2. Finalization
++  // still re-reads and performs the full Office/archive checks before publishing.
++  try { validateAttachmentBytes(bytes, asset.mime, asset.size_bytes, limits.maxBytes); }
++  catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Invalid file contents.', 'upload_invalid'); }
++  await putObject(asset.storage_key, bytes, asset.mime);
+ 
+   return json({ ok: true, uploadedBytes: bytes.length }, { headers: { 'Cache-Control': 'private, no-store' } });
+ });
+diff --git a/src/app/api/media/upload-url/route.ts b/src/app/api/media/upload-url/route.ts
+index 88008e40c2dd01643ec7c65e4ae8c94cf9988e52..b645624e3865f61de69f3675ee26afcc69fb42ce 100644
+--- a/src/app/api/media/upload-url/route.ts
++++ b/src/app/api/media/upload-url/route.ts
+@@ -5,7 +5,8 @@ import { handle, HttpError, json } from '@/lib/http';
+ import { requireUserApi } from '@/lib/auth';
+ import { requireFeature } from '@/lib/features';
+ import { getSettings } from '@/lib/settings';
+-import { storageConfigured } from '@/lib/storage/b2';
++import { assertStorageConfigured } from '@/lib/storage/b2';
++import { ATTACHMENT_UPLOAD_PROTOCOL } from '@/lib/storage/upload-protocol';
+ import { adminClient } from '@/lib/supabase/admin';
+ import { attachmentType, OFFICE_LIMITS, sanitizeFilename, uploadLimits, validateDeclaration } from '@/lib/attachment-validation';
+ 
+@@ -15,12 +16,12 @@ export const dynamic = 'force-dynamic';
+ export const GET = handle(async () => {
+   const { profile, isAdmin } = await requireUserApi();
+   await requireFeature('file_upload', profile.plan, isAdmin);
+-  return json(uploadLimits((await getSettings()).max_upload_mb), { headers: { 'Cache-Control': 'private, no-store' } });
++  return json({ ...uploadLimits((await getSettings()).max_upload_mb), uploadProtocol: ATTACHMENT_UPLOAD_PROTOCOL }, { headers: { 'Cache-Control': 'private, no-store' } });
+ });
+ 
+ const Body = z.object({ mime: z.string().max(160), size: z.number().int().positive(), name: z.string().max(255).optional() });
+ 
+-/** Browser PUTs only into quarantine, then PATCHes /api/media/:id to verify and publish. */
++/** Reserve a private staging key; the browser sends bytes to the same-origin upload API. */
+ export const POST = handle(async (req: NextRequest) => {
+   const { profile, isAdmin } = await requireUserApi();
+   await requireFeature('file_upload', profile.plan, isAdmin);
+@@ -37,13 +38,7 @@ export const POST = handle(async (req: NextRequest) => {
+     throw new HttpError(size > maxUploadBytes || overTextLimit ? 413 : 400, e instanceof Error ? e.message : 'Invalid file');
+   }
+ 
+-  if (!storageConfigured()) {
+-    throw new HttpError(
+-      503,
+-      'File storage is not configured yet. Add B2_ENDPOINT, B2_REGION, B2_KEY_ID, B2_APPLICATION_KEY and B2_BUCKET in Coolify, then redeploy.',
+-      'storage_not_configured',
+-    );
+-  }
++  assertStorageConfigured();
+ 
+   const key = `staging/${profile.id}/${randomUUID()}.${type.ext}`;
+   const { data, error } = await adminClient().from('media_assets')
+@@ -55,5 +50,5 @@ export const POST = handle(async (req: NextRequest) => {
+     });
+     throw new HttpError(503, 'Supabase could not create the upload record. Check the media_assets table and service-role configuration.', 'upload_record_failed');
+   }
+-  return json({ assetId: data.id }, { headers: { 'Cache-Control': 'private, no-store' } });
++  return json({ assetId: data.id, uploadProtocol: ATTACHMENT_UPLOAD_PROTOCOL }, { headers: { 'Cache-Control': 'private, no-store' } });
+ });
+diff --git a/src/components/AttachmentPicker.tsx b/src/components/AttachmentPicker.tsx
+index fc41a8801942a49e1921c2473358ca41772f6181..c2d36320182e5508d933e3815cc1184c78c39e17 100644
+--- a/src/components/AttachmentPicker.tsx
++++ b/src/components/AttachmentPicker.tsx
+@@ -4,6 +4,7 @@ import { FileText, ImageIcon, Paperclip, X } from 'lucide-react';
+ import { api } from '@/lib/client-api';
+ import { sanitizeFilename, type Attachment, type UploadLimits } from '@/lib/attachment-validation';
+ import { useToast } from '@/components/providers';
++import { uploadHttpError, uploadTicketId } from '@/lib/storage/upload-protocol';
+ 
+ /** URLs live only in browser memory and are refreshed on every click, never in message metadata. */
+ export function AttachmentLinks({ value, onRemove, disabled, previews = {} }: {
+@@ -95,7 +96,7 @@ export function AttachmentPicker({ value, onChange, disabled = false, onUploadin
+     active.current = true; uploadingChange.current?.(true);
+     const ac = new AbortController(); controller.current = ac;
+     const request = async <T,>(url: string, method: string, body: unknown): Promise<T> => {
+-      const res = await fetch(url, { method, signal: ac.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
++      const res = await fetch(url, { method, cache: 'no-store', signal: ac.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+       const data = await res.json().catch(() => ({}));
+       if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
+       return data as T;
+@@ -114,25 +115,21 @@ export function AttachmentPicker({ value, onChange, disabled = false, onUploadin
+           const limit = isOffice ? limits.maxOfficeBytes : type.kind === 'file' ? limits.maxTextBytes : limits.maxBytes;
+           if (!file.size || file.size > limit) throw new Error(`File must be between 1 byte and ${Math.round(limit / 1024)} KB`);
+           setProgress({ name, percent: 0, stage: 'Preparing' });
+-          const ticket = await request<{ assetId: string }>('/api/media/upload-url', 'POST', { name, mime: type.mime, size: file.size });
++          const ticket = await request<unknown>('/api/media/upload-url', 'POST', { name, mime: type.mime, size: file.size });
++          const assetId = uploadTicketId(ticket);
+           if (ac.signal.aborted) break;
+           await new Promise<void>((resolve, reject) => {
+             const req = new XMLHttpRequest(); xhr.current = req;
+-            // Same-origin upload: the Ilm AI server streams the verified bytes to B2.
++            // Same-origin upload: the Ilm AI server bounds and verifies the bytes before writing to B2.
+             // This avoids browser-to-B2 CORS preflight and surfaces the real S3 error.
+-            req.open('POST', `/api/media/${encodeURIComponent(ticket.assetId)}/upload`); req.timeout = 120_000;
++            req.open('POST', `/api/media/${encodeURIComponent(assetId)}/upload`); req.timeout = 120_000;
+             req.setRequestHeader('Content-Type', type.mime);
+             req.upload.onprogress = (event) => {
+               if (mounted.current) setProgress({ name, percent: event.lengthComputable ? Math.min(99, Math.round(event.loaded / event.total * 100)) : 0, stage: 'Uploading' });
+             };
+             req.onload = () => {
+               if (req.status >= 200 && req.status < 300) { resolve(); return; }
+-              let message = `Ilm AI upload failed (HTTP ${req.status}).`;
+-              try {
+-                const data = JSON.parse(req.responseText) as { error?: string };
+-                if (data.error) message = data.error;
+-              } catch { /* keep HTTP fallback */ }
+-              reject(new Error(message));
++              reject(new Error(uploadHttpError(req.status, req.responseText)));
+             };
+             req.onerror = () => reject(new Error('Could not reach the Ilm AI upload server. Check your connection and Coolify app health.'));
+             req.ontimeout = () => reject(new Error('Upload timed out while sending the file to Ilm AI.'));
+@@ -141,7 +138,7 @@ export function AttachmentPicker({ value, onChange, disabled = false, onUploadin
+           });
+           if (ac.signal.aborted) break;
+           setProgress({ name, percent: 100, stage: 'Verifying' });
+-          const { attachment } = await request<{ attachment: Attachment }>(`/api/media/${ticket.assetId}`, 'PATCH', {});
++          const { attachment } = await request<{ attachment: Attachment }>(`/api/media/${assetId}`, 'PATCH', {});
+           if (!mounted.current || ac.signal.aborted) break;
+           if (attachment.kind === 'image') urls.current[attachment.asset_id] = URL.createObjectURL(file);
+           const next = [...values.current, attachment];
+diff --git a/src/components/admin/B2StorageCheck.tsx b/src/components/admin/B2StorageCheck.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..0efe949ba5054a3c6e7fe97a3e92af4ebe960e8b
+--- /dev/null
++++ b/src/components/admin/B2StorageCheck.tsx
+@@ -0,0 +1,28 @@
++'use client';
++import { useState } from 'react';
++import { api } from '@/lib/client-api';
++
++type ProbeResult = { ok: boolean; steps: { prefix: string; operation: string; ok: boolean; code?: string; message?: string }[] };
++
++export function B2StorageCheck() {
++  const [busy, setBusy] = useState(false);
++  const [result, setResult] = useState<ProbeResult | null>(null);
++  const [error, setError] = useState('');
++  async function run() {
++    if (busy) return;
++    setBusy(true); setResult(null); setError('');
++    try { setResult(await api<ProbeResult>('/api/admin/media/check', 'POST', {})); }
++    catch (cause) { setError(cause instanceof Error ? cause.message : 'Storage test failed.'); }
++    finally { setBusy(false); }
++  }
++  return <section className="card mb-4 space-y-3 p-4 text-sm">
++    <h2 className="font-semibold">Backblaze connection test</h2>
++    <p className="text-muted-foreground">Tests small private writes, metadata, reads and exact-version cleanup in the staging and attachment prefixes. No user files or database records are modified.</p>
++    <button type="button" className="btn-primary" onClick={() => void run()} disabled={busy}>{busy ? 'Testing B2…' : 'Run storage test'}</button>
++    <div role="status" aria-live="polite">
++      {error && <p className="text-destructive">{error}</p>}
++      {result && <><p className="font-medium">{result.ok ? 'All storage checks passed.' : 'Storage test found a problem.'}</p>
++        <ul className="mt-2 space-y-1">{result.steps.map((step) => <li key={`${step.prefix}:${step.operation}`}><b>{step.ok ? 'PASS' : 'FAIL'} · {step.prefix} · {step.operation}</b>{step.code && <span> — {step.code}</span>}{step.message && <p className="text-muted-foreground">{step.message}</p>}</li>)}</ul></>}
++    </div>
++  </section>;
++}
+diff --git a/src/lib/storage/b2-config.ts b/src/lib/storage/b2-config.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7336023edb0c5aa12869666f6297cb0ac98c9655
+--- /dev/null
++++ b/src/lib/storage/b2-config.ts
+@@ -0,0 +1,71 @@
++/** Pure configuration and error policy: no SDK, credentials, or network access. */
++export type B2Config = { endpoint: string; region: string; keyId: string; appKey: string; bucket: string };
++export type StorageFailure = { status: number; code: string; message: string };
++
++export class B2ConfigError extends Error {
++  constructor(public code: string, message: string) { super(message); }
++}
++
++export function normalizeB2Config(input: B2Config): B2Config {
++  const { endpoint, region, keyId, appKey, bucket } = Object.fromEntries(
++    Object.entries(input).map(([key, value]) => [key, value.trim()]),
++  ) as B2Config;
++  if (!endpoint || !keyId || !appKey || !bucket) {
++    throw new B2ConfigError('storage_not_configured', 'B2 storage is not configured. Check the runtime B2_ENDPOINT, B2_BUCKET, B2_KEY_ID and B2_APPLICATION_KEY in Coolify.');
++  }
++  if (!/^[a-z0-9-]{6,50}$/i.test(bucket)) {
++    throw new B2ConfigError('storage_bucket_invalid', 'B2_BUCKET must contain the bucket name only, not its ID or URL.');
++  }
++  // Backblaze shows a bare regional host in its console. Accept that as well as
++  // HTTPS, and normalize a URL containing this exact bucket to the regional host.
++  let url: URL;
++  try { url = new URL(endpoint.includes('://') ? endpoint : `https://${endpoint}`); }
++  catch { throw new B2ConfigError('storage_endpoint_invalid', 'B2_ENDPOINT must be the bucket’s regional S3-compatible HTTPS endpoint.'); }
++  const match = /^(?:([a-z0-9-]+)\.)?s3\.([a-z0-9-]+)\.backblazeb2\.com$/i.exec(url.hostname);
++  const path = url.pathname.replace(/\/$/, '');
++  if (!match || url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash ||
++      (match[1] && match[1].toLowerCase() !== bucket.toLowerCase()) ||
++      (path && (match[1] || path !== `/${bucket}`))) {
++    throw new B2ConfigError('storage_endpoint_invalid', 'B2_ENDPOINT must be the bucket’s regional S3-compatible HTTPS endpoint, e.g. https://s3.us-west-004.backblazeb2.com.');
++  }
++  const endpointRegion = match[2].toLowerCase();
++  if (region && region.toLowerCase() !== 'auto' && region.toLowerCase() !== endpointRegion) {
++    throw new B2ConfigError('storage_region_mismatch', 'B2_REGION does not match B2_ENDPOINT. Use the bucket’s region or set B2_REGION=auto.');
++  }
++  if (/\s/.test(keyId) || /\s/.test(appKey)) {
++    throw new B2ConfigError('storage_credentials_invalid', 'B2 credentials contain whitespace. Check the application key and key ID in Coolify.');
++  }
++  return { endpoint: `https://s3.${endpointRegion}.backblazeb2.com`, region: endpointRegion, keyId, appKey, bucket };
++}
++
++/** Never include arbitrary SDK messages, URLs, keys, or request headers in client responses. */
++export function classifyB2Failure(error: unknown): StorageFailure {
++  if (error instanceof B2ConfigError) return { status: 503, code: error.code, message: error.message };
++  const codes = new Set<string>();
++  let current: unknown = error;
++  let status: number | undefined;
++  for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth++) {
++    const item = current as { name?: unknown; code?: unknown; Code?: unknown; $metadata?: { httpStatusCode?: number }; cause?: unknown };
++    for (const value of [item.name, item.code, item.Code]) if (typeof value === 'string') codes.add(value);
++    status ??= item.$metadata?.httpStatusCode;
++    current = item.cause;
++  }
++  const has = (...values: string[]) => values.some((value) => codes.has(value));
++  if (has('InvalidAccessKeyId', 'InvalidToken', 'ExpiredToken', 'InvalidSecurity', 'InvalidClientTokenId') || status === 401)
++    return { status: 502, code: 'storage_credentials_rejected', message: 'B2 rejected the application key. Check the key ID and application key (not the master key). Ask the admin to run the storage test.' };
++  if (has('SignatureDoesNotMatch', 'AuthorizationHeaderMalformed', 'InvalidSignatureException', 'RequestTimeTooSkewed', 'RequestExpired'))
++    return { status: 502, code: 'storage_signature_rejected', message: 'B2 rejected the request signature. Check the key pair, bucket region and server clock.' };
++  if (has('NoSuchBucket', 'PermanentRedirect', 'IncorrectEndpoint') || status === 301 || status === 307)
++    return { status: 502, code: 'storage_bucket_or_region', message: 'B2 could not locate the bucket at this endpoint. Check the bucket name and region.' };
++  if (has('AccessDenied', 'Forbidden', 'UnauthorizedAccess', 'Unauthorized') || status === 403)
++    return { status: 502, code: 'storage_permission_denied', message: 'B2 denied access. Check the application key’s bucket, read/write/delete permissions and filename prefix restrictions.' };
++  if (has('NoSuchKey', 'NotFound', 'NoSuchVersion') || status === 404)
++    return { status: 502, code: 'storage_object_not_found', message: 'B2 could not find the stored object. Retry the upload or ask the admin to run the storage test.' };
++  if (has('AbortError', 'TimeoutError', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'RequestTimeout'))
++    return { status: 504, code: 'storage_timeout', message: 'The Ilm AI server timed out communicating with B2. Please retry.' };
++  if (has('ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT', 'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN'))
++    return { status: 502, code: 'storage_unreachable', message: 'The Ilm AI server cannot reach B2. Check server DNS, outbound HTTPS and TLS.' };
++  if (status === 429 || has('SlowDown', 'Throttling', 'ServiceUnavailable') || (status !== undefined && status >= 500))
++    return { status: 503, code: 'storage_temporarily_unavailable', message: 'B2 storage is temporarily unavailable. Please retry shortly.' };
++  return { status: 502, code: 'storage_operation_failed', message: 'B2 storage request failed. Ask the admin to run the storage test and check the server logs.' };
++}
+diff --git a/src/lib/storage/b2.ts b/src/lib/storage/b2.ts
+index ca4c2e5c4f1631a2f8fa5f8015d56fba4a2ca36b..4984976dfbd6ebf698dd9aed227c6bbfad5b5aba 100644
+--- a/src/lib/storage/b2.ts
++++ b/src/lib/storage/b2.ts
+@@ -1,65 +1,63 @@
+ import 'server-only';
++import { randomUUID } from 'node:crypto';
+ import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+ import { env } from '@/lib/env';
+ import { HttpError } from '@/lib/http';
+ 
+-let _client: S3Client | null = null;
++import { normalizeB2Config, classifyB2Failure } from './b2-config';
+ 
+-function resolveB2Region(endpoint: string, configuredRegion: string) {
+-  let endpointRegion = '';
+-  try {
+-    const hostname = new URL(endpoint).hostname;
+-    endpointRegion = hostname.match(/^s3\.([a-z0-9-]+)\.backblazeb2\.com$/i)?.[1] ?? '';
+-  } catch {
+-    throw new HttpError(503, 'B2_ENDPOINT must be a valid regional S3 endpoint, for example https://s3.us-west-004.backblazeb2.com.', 'storage_endpoint_invalid');
+-  }
++let _client: S3Client | null = null;
+ 
+-  const configured = configuredRegion.trim();
+-  if (!configured || configured.toLowerCase() === 'auto') return endpointRegion || 'us-west-004';
+-  if (endpointRegion && configured !== endpointRegion) {
+-    throw new HttpError(
+-      503,
+-      `B2_REGION (${configured}) does not match the region in B2_ENDPOINT (${endpointRegion}). Set both to the same bucket region.`,
+-      'storage_region_mismatch',
+-    );
++/** Validate before creating any pending upload records. No key data reaches clients. */
++export function assertStorageConfigured() {
++  try { return normalizeB2Config(env.b2); }
++  catch (error) {
++    const failure = classifyB2Failure(error);
++    throw new HttpError(failure.status, failure.message, failure.code);
+   }
+-  return configured;
+ }
+ 
+-/** Backblaze B2 through its S3-compatible API. */
+-function client() {
+-  if (!env.b2.endpoint || !env.b2.keyId || !env.b2.appKey || !env.b2.bucket)
+-    throw new HttpError(503, 'Backblaze B2 storage is not configured (B2_* env vars)', 'storage_not_configured');
+-  return (_client ??= new S3Client({
+-    endpoint: env.b2.endpoint,
+-    region: resolveB2Region(env.b2.endpoint, env.b2.region),
++function createB2Client(maxAttempts?: number) {
++  const config = assertStorageConfigured();
++  return new S3Client({
++    endpoint: config.endpoint,
++    region: config.region,
+     forcePathStyle: true,
+-    credentials: { accessKeyId: env.b2.keyId, secretAccessKey: env.b2.appKey },
+-    // B2 rejects the newer default CRC32 checksums – only send them when required
++    credentials: { accessKeyId: config.keyId, secretAccessKey: config.appKey },
+     requestChecksumCalculation: 'WHEN_REQUIRED',
+     responseChecksumValidation: 'WHEN_REQUIRED',
+-  }));
++    ...(maxAttempts === undefined ? {} : { maxAttempts }),
++  });
+ }
+ 
+-export const storageConfigured = () => !!(env.b2.endpoint && env.b2.keyId && env.b2.appKey && env.b2.bucket);
++function client() { return (_client ??= createB2Client()); }
++// Keep archive availability based on presence; invalid config must fail on use,
++// not silently disable workspace persistence.
++export const storageConfigured = () => !!(env.b2.endpoint.trim() && env.b2.keyId.trim() && env.b2.appKey.trim() && env.b2.bucket.trim());
++const bucket = () => assertStorageConfigured().bucket;
++
++async function storageOperation<T>(operation: string, fn: () => Promise<T>): Promise<T> {
++  try { return await fn(); }
++  catch (error) {
++    if (error instanceof HttpError) throw error;
++    const failure = classifyB2Failure(error);
++    // Only an allowlisted category and numeric status: no SDK messages or presigned URLs.
++    console.error('[b2]', { operation, code: failure.code, status: failure.status });
++    throw new HttpError(failure.status, failure.message, failure.code);
++  }
++}
+ 
+ export async function putObject(key: string, body: Buffer | Uint8Array, contentType: string) {
+-  await client().send(new PutObjectCommand({ Bucket: env.b2.bucket, Key: key, Body: body, ContentType: contentType }));
++  await storageOperation('PutObject', () => client().send(new PutObjectCommand({ Bucket: bucket(), Key: key, Body: body, ContentType: contentType })));
+ }
+ 
+ export const deleteObject = (key: string) =>
+-  client().send(new DeleteObjectCommand({ Bucket: env.b2.bucket, Key: key }));
++  storageOperation('DeleteObject', () => client().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key })));
+ 
+ /** Time-limited URL to READ a private object. */
+ export const signedDownloadUrl = (key: string, expiresIn = 3600) =>
+-  getSignedUrl(client(), new GetObjectCommand({ Bucket: env.b2.bucket, Key: key }), { expiresIn });
+-
+-/** Browser credentials can only ever write quarantine keys, never a published object. */
+-export const signedUploadUrl = (key: string, contentType: string, expiresIn = 300) => {
+-  if (!key.startsWith('staging/')) throw new Error('Browser uploads must be quarantined');
+-  return getSignedUrl(client(), new PutObjectCommand({ Bucket: env.b2.bucket, Key: key, ContentType: contentType }), { expiresIn });
+-};
++  storageOperation('sign download', () => getSignedUrl(client(), new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn }));
+ 
+ /** Short-lived upload capability for a server-authorized generated asset; never exposed to browsers. */
+ export const signedGeneratedUploadUrl = (key: string, contentType: string, expiresIn = 300) => {
+@@ -67,11 +65,11 @@ export const signedGeneratedUploadUrl = (key: string, contentType: string, expir
+     throw new Error('Generated upload keys must use an owned generated media path');
+   if (!['image/png','image/jpeg','image/webp','image/avif','video/mp4','video/webm'].includes(contentType))
+     throw new Error('Unsupported generated media content type');
+-  return getSignedUrl(client(), new PutObjectCommand({ Bucket: env.b2.bucket, Key: key, ContentType: contentType }), { expiresIn });
++  return storageOperation('sign generated upload', () => getSignedUrl(client(), new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType }), { expiresIn }));
+ };
+ 
+ export const headObject = (key: string) =>
+-  client().send(new HeadObjectCommand({ Bucket: env.b2.bucket, Key: key }));
++  storageOperation('HeadObject', () => client().send(new HeadObjectCommand({ Bucket: bucket(), Key: key })));
+ 
+ /** Bounded, ETag-pinned private archive read used by per-conversation workspaces. */
+ export async function getObjectBytes(key: string, maxBytes: number): Promise<Buffer> {
+@@ -82,10 +80,10 @@ export async function getObjectBytes(key: string, maxBytes: number): Promise<Buf
+   if (size === 0) return Buffer.alloc(0);
+   if (!head.ETag) throw new HttpError(502, 'Storage did not return an object version', 'storage_version_missing');
+ 
+-  const result = await client().send(new GetObjectCommand({
+-    Bucket: env.b2.bucket, Key: key, IfMatch: head.ETag, VersionId: head.VersionId,
++  const result = await storageOperation('GetObject', () => client().send(new GetObjectCommand({
++    Bucket: bucket(), Key: key, IfMatch: head.ETag, VersionId: head.VersionId,
+     Range: `bytes=0-${size - 1}`,
+-  }));
++  })));
+   if (!result.Body) throw new HttpError(502, 'Stored object could not be read', 'storage_object_empty');
+   const reader = result.Body.transformToWebStream().getReader();
+   const chunks: Uint8Array[] = [];
+@@ -103,6 +101,8 @@ export async function getObjectBytes(key: string, maxBytes: number): Promise<Buf
+     }
+     if (received !== size) throw new HttpError(502, 'Stored object download was incomplete', 'storage_object_incomplete');
+     return Buffer.concat(chunks, received);
++  } catch (error) {
++    return await storageOperation('read body', async () => { throw error; });
+   } finally {
+     await reader.cancel().catch(() => undefined);
+     reader.releaseLock();
+@@ -117,10 +117,10 @@ export async function readObject(key: string, expectedSize: number, mime: string
+   if (head.ContentType?.split(';')[0].trim().toLowerCase() !== mime || head.ContentEncoding)
+     throw new HttpError(400, 'Uploaded file MIME type does not match its declaration');
+   if (!head.ETag) throw new HttpError(400, 'Storage did not return an object version');
+-  const result = await client().send(new GetObjectCommand({
+-    Bucket: env.b2.bucket, Key: key, IfMatch: head.ETag, VersionId: head.VersionId,
+-    Range: `bytes=0-${expectedSize}`, // at most the declared size plus one sentinel byte
+-  }));
++  const result = await storageOperation('GetObject', () => client().send(new GetObjectCommand({
++    Bucket: bucket(), Key: key, IfMatch: head.ETag, VersionId: head.VersionId,
++    Range: `bytes=0-${expectedSize - 1}`, // inclusive last byte; never request past EOF
++  })));
+   if (!result.Body) throw new HttpError(400, 'Uploaded file is empty');
+   const reader = result.Body.transformToWebStream().getReader();
+   const chunks: Uint8Array[] = [];
+@@ -138,8 +138,79 @@ export async function readObject(key: string, expectedSize: number, mime: string
+     }
+     if (size !== expectedSize) throw new HttpError(400, 'Uploaded file is incomplete');
+     return Buffer.concat(chunks, size);
++  } catch (error) {
++    return await storageOperation('read body', async () => { throw error; });
+   } finally {
+     await reader.cancel().catch(() => undefined);
+     reader.releaseLock();
+   }
+ }
++
++/** Explicit admin-only probe. No user data, DB rows or presigned URLs are created.
++ * One attempt per write; remove the exact new version, not unrelated objects.
++ */
++export async function probeB2Storage(userId: string) {
++  const config = assertStorageConfigured();
++  const probeClient = createB2Client(1);
++  const bytes = Buffer.from('ilmAI private storage diagnostic\n', 'utf8');
++  const steps: { prefix: string; operation: string; ok: boolean; code?: string; message?: string }[] = [];
++  try {
++    for (const prefix of ['staging', 'attachments']) {
++      const key = `${prefix}/${userId}/diagnostic-${randomUUID()}.txt`;
++      let version: string | undefined;
++      let operation = 'PutObject';
++      try {
++        const written = await storageOperation('probe PutObject', () => probeClient.send(new PutObjectCommand({ Bucket: config.bucket, Key: key, Body: bytes, ContentType: 'text/plain' }), { abortSignal: AbortSignal.timeout(15000) }));
++        version = written.VersionId;
++        steps.push({ prefix, operation, ok: true });
++        operation = 'HeadObject';
++        const head = await storageOperation('probe HeadObject', () => probeClient.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key, VersionId: version }), { abortSignal: AbortSignal.timeout(15000) }));
++        version ??= head.VersionId;
++        if (head.ContentLength !== bytes.length || head.ContentType !== 'text/plain' || !head.ETag) throw new HttpError(502, 'B2 returned unexpected test-object metadata.', 'storage_probe_mismatch');
++        steps.push({ prefix, operation, ok: true });
++        operation = 'GetObject';
++        const result = await storageOperation('probe GetObject', () => probeClient.send(new GetObjectCommand({ Bucket: config.bucket, Key: key, VersionId: version, IfMatch: head.ETag, Range: `bytes=0-${bytes.length - 1}` }), { abortSignal: AbortSignal.timeout(15000) }));
++        if (!result.Body) throw new HttpError(502, 'B2 did not return the test object.', 'storage_probe_mismatch');
++        const reader = result.Body.transformToWebStream().getReader();
++        let received = 0;
++        try {
++          for (;;) {
++            const { done, value } = await reader.read();
++            if (done) break;
++            if (received + value.byteLength > bytes.length || !Buffer.from(value).equals(bytes.subarray(received, received + value.byteLength)))
++              throw new HttpError(502, 'B2 returned incorrect test bytes.', 'storage_probe_mismatch');
++            received += value.byteLength;
++          }
++        } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
++        if (received !== bytes.length || result.ETag !== head.ETag || result.ContentLength !== bytes.length)
++          throw new HttpError(502, 'B2 returned incomplete test bytes.', 'storage_probe_mismatch');
++        steps.push({ prefix, operation, ok: true });
++      } catch (error) {
++        const failure = error instanceof HttpError ? { code: error.code ?? 'storage_probe_failed', message: error.message } : classifyB2Failure(error);
++        steps.push({ prefix, operation, ok: false, code: failure.code, message: failure.message });
++      } finally {
++        // A failed PUT may have committed despite a lost response. Attempt a HEAD
++        // for only our random probe key; never delete any pre-existing user object.
++        if (!version) {
++          try {
++            const head = await probeClient.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }), { abortSignal: AbortSignal.timeout(10000) });
++            version = head.VersionId;
++          } catch { /* cleanup uncertainty is reported below */ }
++        }
++        if (version) {
++          try {
++            await storageOperation('probe DeleteObject', () => probeClient.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key, VersionId: version }), { abortSignal: AbortSignal.timeout(15000) }));
++            steps.push({ prefix, operation: 'DeleteObject', ok: true });
++          } catch (error) {
++            const failure = error instanceof HttpError ? { code: error.code ?? 'storage_probe_cleanup_failed', message: error.message } : classifyB2Failure(error);
++            steps.push({ prefix, operation: 'DeleteObject', ok: false, code: failure.code, message: failure.message });
++          }
++        } else {
++          steps.push({ prefix, operation: 'DeleteObject', ok: false, code: 'storage_probe_cleanup_unconfirmed', message: 'No test-object version was returned. Cleanup cannot be confirmed; inspect diagnostic-* objects in this prefix if a write may have succeeded.' });
++        }
++      }
++      if (steps.some((step) => !step.ok)) break;
++    }
++    return { ok: steps.length === 8 && steps.every((step) => step.ok), steps };
++  } finally { probeClient.destroy(); }
++}
+diff --git a/src/lib/storage/upload-protocol.ts b/src/lib/storage/upload-protocol.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9dd9a11674e6a6272678727ce5d0ae42300e14a7
+--- /dev/null
++++ b/src/lib/storage/upload-protocol.ts
+@@ -0,0 +1,24 @@
++/** Bumped when the browser and upload API must agree on transport. No secret configuration. */
++export const ATTACHMENT_UPLOAD_PROTOCOL = 'same-origin-b2-v2' as const;
++
++export function uploadTicketId(ticket: unknown): string {
++  const value = ticket as { assetId?: unknown; uploadProtocol?: unknown } | null;
++  if (value?.uploadProtocol !== ATTACHMENT_UPLOAD_PROTOCOL) {
++    throw new Error('The upload server and browser are using different releases. Refresh after the latest Online deployment.');
++  }
++  if (typeof value.assetId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.assetId)) {
++    throw new Error('The upload server did not return a valid file ID.');
++  }
++  return value.assetId;
++}
++
++export function uploadHttpError(status: number, responseText: string): string {
++  try {
++    const body = JSON.parse(responseText) as { error?: unknown };
++    if (typeof body?.error === 'string' && body.error.length <= 500) return body.error;
++  } catch { /* never display proxy HTML or arbitrary upstream data */ }
++  if (status === 413) return 'The upload was rejected as too large by Ilm AI or its reverse proxy. Check the configured attachment size and proxy body limit.';
++  if (status === 404 || status === 405) return 'The upload API is missing from the deployed Online release. Redeploy and refresh the page.';
++  if (status === 502 || status === 503 || status === 504) return 'The Ilm AI upload server or storage is unavailable. Retry, or ask the admin to run the storage test.';
++  return `Ilm AI upload failed (HTTP ${status}).`;
++}
+diff --git a/src/middleware.ts b/src/middleware.ts
+index c83324b9a7b5c69e156c200faf2cf35f9d0a6cdf..f690c82116c8264b3eab648df5ed6cbc30e7e481 100644
+--- a/src/middleware.ts
++++ b/src/middleware.ts
+@@ -40,5 +40,7 @@ export async function middleware(req: NextRequest) {
+ }
+ 
+ export const config = {
+-  matcher: ['/((?!_next/static|_next/image|favicon.ico|api/health|api/cron|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$).*)'],
++  // Raw upload is authenticated and owner-checked in its Node route. Exclude
++  // only that endpoint from middleware body buffering (Next 15 defaults to 10 MB).
++  matcher: ['/((?!api/media/[^/]+/upload/?$|_next/static|_next/image|favicon.ico|api/health|api/cron|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$).*)'],
+ };
+diff --git a/tests/b2-upload.test.ts b/tests/b2-upload.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f7263815780f7203bc38ca564cc8665b6ce7ebda
+--- /dev/null
++++ b/tests/b2-upload.test.ts
+@@ -0,0 +1,50 @@
++import { describe, expect, it } from 'vitest';
++import { normalizeB2Config, classifyB2Failure } from '@/lib/storage/b2-config';
++import { ATTACHMENT_UPLOAD_PROTOCOL, uploadHttpError, uploadTicketId } from '@/lib/storage/upload-protocol';
++
++const base = { endpoint: 's3.us-west-004.backblazeb2.com', region: '', keyId: 'test-id', appKey: 'test-key', bucket: 'test-bucket' };
++const id = 'd8bd2600-f346-4dc7-9ac1-772b2037bd3b';
++
++describe('B2 configuration', () => {
++  it('normalizes the bare endpoint and auto region', () => {
++    expect(normalizeB2Config(base)).toMatchObject({ endpoint: 'https://s3.us-west-004.backblazeb2.com', region: 'us-west-004' });
++  });
++  it('accepts a matching path-style or virtual-host bucket endpoint without duplicating the bucket', () => {
++    for (const endpoint of ['https://s3.us-west-004.backblazeb2.com/test-bucket/', 'https://test-bucket.s3.us-west-004.backblazeb2.com/']) {
++      expect(normalizeB2Config({ ...base, endpoint, region: 'auto' }).endpoint).toBe('https://s3.us-west-004.backblazeb2.com');
++    }
++  });
++  it('trims runtime values', () => {
++    expect(normalizeB2Config({ ...base, keyId: ' test-id ', appKey: ' test-key ', bucket: ' test-bucket ' }).keyId).toBe('test-id');
++  });
++  it('rejects missing or malformed configuration before signing', () => {
++    for (const endpoint of ['https://s3.us-west-004.backblazeb2.com/other-bucket', 'https://evil.test', 'https://s3.us-west-004.backblazeb2.com.evil.test', 'http://s3.us-west-004.backblazeb2.com', 'https://a:b@s3.us-west-004.backblazeb2.com', 'https://s3.us-west-004.backblazeb2.com?x=y']) {
++      expect(() => normalizeB2Config({ ...base, endpoint })).toThrow();
++    }
++    expect(() => normalizeB2Config({ ...base, region: 'us-east-005' })).toThrow(/does not match/);
++    expect(() => normalizeB2Config({ ...base, appKey: '' })).toThrow(/not configured/);
++  });
++  it('categorizes errors without copying provider messages', () => {
++    for (const [name, code] of [['InvalidAccessKeyId', 'storage_credentials_rejected'], ['SignatureDoesNotMatch', 'storage_signature_rejected'], ['NoSuchBucket', 'storage_bucket_or_region'], ['AccessDenied', 'storage_permission_denied'], ['NoSuchKey', 'storage_object_not_found'], ['TimeoutError', 'storage_timeout']]) {
++      const error = Object.assign(new Error('DO-NOT-LEAK'), { name });
++      const failure = classifyB2Failure(error);
++      expect(failure.code).toBe(code);
++      expect(JSON.stringify(failure)).not.toContain('DO-NOT-LEAK');
++    }
++    expect(classifyB2Failure({ cause: { code: 'ENOTFOUND' } }).code).toBe('storage_unreachable');
++    expect(classifyB2Failure({ $metadata: { httpStatusCode: 503 } }).code).toBe('storage_temporarily_unavailable');
++  });
++});
++
++describe('same-origin upload contract', () => {
++  it('accepts only the current protocol and valid asset id', () => {
++    expect(uploadTicketId({ assetId: id, uploadProtocol: ATTACHMENT_UPLOAD_PROTOCOL })).toBe(id);
++    expect(() => uploadTicketId({ assetId: id, uploadUrl: 'https://example.test/upload' })).toThrow(/different releases/);
++    expect(() => uploadTicketId({ assetId: '../admin', uploadProtocol: ATTACHMENT_UPLOAD_PROTOCOL })).toThrow(/valid file ID/);
++  });
++  it('distinguishes an outdated deployment, proxy limit, and storage errors', () => {
++    expect(uploadHttpError(404, '<html>not found</html>')).toMatch(/Redeploy/);
++    expect(uploadHttpError(413, '<html>too large</html>')).toMatch(/proxy body limit/);
++    expect(uploadHttpError(502, '{"error":"B2 denied access."}')).toBe('B2 denied access.');
++  });
++});
