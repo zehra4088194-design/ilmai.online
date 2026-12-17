@@ -23,7 +23,7 @@ export function safeAuthRedirect(value: string | null | undefined): string {
   const pathname = value.split(/[?#]/, 1)[0];
   // Route segments are deliberately limited; no encoded separators, traversal or normalization surprises.
   if (!/^\/[a-zA-Z0-9/_-]+$/.test(pathname) || pathname.includes('//')) return FALLBACK;
-  if (pathname !== '/reset-password' && !AUTH_DESTINATIONS.some((root) => pathname === root || pathname.startsWith(`${root}/`))) return FALLBACK;
+  if (pathname !== '/reset-password' && pathname !== '/delete-account' && !AUTH_DESTINATIONS.some((root) => pathname === root || pathname.startsWith(`${root}/`))) return FALLBACK;
   return value;
 }
 

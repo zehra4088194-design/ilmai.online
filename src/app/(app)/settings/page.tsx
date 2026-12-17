@@ -8,7 +8,7 @@ export const metadata = { title: 'Settings' };
 export const dynamic = 'force-dynamic';
 
 export default async function Page() {
-  const { profile } = await requireUserPage();
+  const { profile, user } = await requireUserPage();
   const db=adminClient();
   const [{data:usage},{data:balances,error:balanceError}] = await Promise.all([
     db.schema('wallet').from('usage_events').select('kind,model,credits_used,created_at,status')
@@ -30,7 +30,7 @@ export default async function Page() {
             <div className="card p-4"><p className="text-xs text-muted-foreground">Available wallet credits</p><p className="text-2xl font-extrabold">{fmtNum(walletAvailable)}</p><p className="mt-1 text-xs text-muted-foreground">Purchased/top-up credits remain separate from monthly plan credits.</p></div>
             <div className="card p-4"><p className="text-xs text-muted-foreground">Member since</p><p className="text-lg font-bold">{new Date(profile.created_at).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</p></div>
           </div>
-          <SettingsClient id={profile.id} name={profile.full_name ?? ''} preferences={profile.preferences ?? {}} />
+          <SettingsClient id={profile.id} name={profile.full_name ?? ''} preferences={profile.preferences ?? {}} email={user.email_confirmed_at ? user.email ?? null : null} />
           <section className="card p-5">
             <h2 className="mb-3 font-bold">Recent activity</h2>
             {(usage ?? []).length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : (

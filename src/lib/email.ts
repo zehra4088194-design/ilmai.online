@@ -1,11 +1,18 @@
 import 'server-only';
 import { adminClient } from '@/lib/supabase/admin';
+import { DELETION_SUBJECT, deletionContactEmail } from '@/lib/account-deletion';
 
 const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g,(c)=>({
   '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;',
 }[c]!));
 
 function renderEmail(template: string, payload: Record<string, unknown>) {
+  if (template === 'account_deletion_request') {
+    return {
+      subject: DELETION_SUBJECT,
+      html: '<h1>Account deletion request</h1><p>A signed-in, email-verified Ilm AI Online user requested deletion of their account and associated data.</p><p>Account email: '+escapeHtml(payload.email)+'</p><p>Auth user ID: '+escapeHtml(payload.userId)+'</p><p>Confirm ownership/scope, resolve shared Study data, wallet and subscriptions, complete deletion and notify the user. Do not treat this email as proof that deletion is already complete.</p>',
+    };
+  }
   if (template === 'payment_receipt') {
     const name=escapeHtml(payload.name || 'there');
     const plan=escapeHtml(payload.plan || 'Ilm AI');
@@ -43,6 +50,35 @@ export async function queuePaymentReceipt(input: {
     return deliverEmailOutbox(existing.data.id);
   }
   return deliverEmailOutbox(id);
+}
+
+/** Support-assisted deletion. No account or user data is deleted by submitting a request. */
+export async function queueAccountDeletionRequest(input: { userId: string; email: string }): Promise<boolean> {
+  const db = adminClient();
+  const idempotencyKey = 'account-deletion:'+input.userId+':'+new Date().toISOString().slice(0,10);
+  // The request can also come from a shared Auth user without an online profile.
+  // Do not require or create a profile simply to exercise a privacy right.
+  const { data: inserted, error } = await db.from('email_outbox').upsert({
+    user_id: null,
+    idempotency_key: idempotencyKey,
+    to_email: deletionContactEmail(process.env.PRIVACY_CONTACT_EMAIL),
+    template: 'account_deletion_request',
+    subject: DELETION_SUBJECT,
+    payload: { userId: input.userId, email: input.email },
+    status: 'pending',
+  }, { onConflict: 'idempotency_key', ignoreDuplicates: true }).select('id,status,attempts').maybeSingle();
+  if (error) throw error;
+  // A successful same-day request is not sent twice; bounded retries for failures.
+  let row = inserted;
+  if (!row) {
+    const existing = await db.from('email_outbox').select('id,status,attempts').eq('idempotency_key', idempotencyKey).maybeSingle();
+    if (existing.error) throw existing.error;
+    row = existing.data;
+  }
+  if (!row) return false;
+  if (row.status === 'sent') return true;
+  if (row.status === 'sending' || Number(row.attempts ?? 0) >= 3) return false;
+  return deliverEmailOutbox(row.id);
 }
 
 export async function deliverEmailOutbox(id: string) {

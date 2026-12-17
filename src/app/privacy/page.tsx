@@ -57,10 +57,10 @@ const blocks:LegalBlock[]=[
 'You may request access, correction or deletion of personal information by emailing contact@ilmai.online. See the account deletion instructions below. Account deletion may not immediately remove records that must be retained for legal, payment, security or backup purposes. We will explain any relevant retention limits when responding to a request.'
 ]},
 {heading:'Request account and data deletion',paragraphs:[
-'To request deletion of your Ilm AI account and associated personal data, email contact@ilmai.online with the subject “Ilm AI account deletion request”. Use the email address associated with your account, if possible, and state that you want the account and associated data deleted. You can use the link below without signing in. We may ask you to verify account ownership before processing the request. Do not send passwords, verification codes or payment credentials.',
+'To request deletion of your Ilm AI account and associated personal data, use the Delete account page below or Settings → Account → Delete account. You can submit a signed-in request or email support without signing in. We may ask you to verify account ownership before processing the request. Do not send passwords, verification codes or payment credentials.',
 'Our support team handles deletion requests. They will confirm the scope of the request, including its effect on any linked Ilm AI Study account, shared wallet or active subscription, and explain any applicable retention requirements. Account deletion requests concern your account details, saved conversations, projects, uploaded content and other associated personal data. Records that must be kept for lawful billing, fraud prevention, security or other legal obligations may be retained for the required period. We will explain relevant exceptions and steps when responding to you. Uninstalling the app or signing out does not delete your online account.'
 ],links:[
-{label:'Request account and associated data deletion by email',href:'mailto:contact@ilmai.online?subject=Ilm%20AI%20account%20deletion%20request'},
+{label:'Delete account and associated data',href:'/delete-account'},
 {label:'Contact and support',href:'/contact'}
 ]},
 {heading:'Security',paragraphs:[

@@ -7,6 +7,7 @@ import { useToast } from '@/components/providers';
 import { ACCENTS, DEFAULT_APPEARANCE, LOADERS, NEUTRAL_ACCENT, THEME_FAMILIES, useAppearance, type Appearance } from '@/components/providers';
 import { LoaderGraphic } from '@/components/chat/LoadingIndicator';
 import { VoiceSettings } from '@/components/VoiceSettings';
+import { AccountSecurity } from '@/components/AccountSecurity';
 
 type SettingsSection = 'profile' | 'appearance' | 'voice' | 'account';
 
@@ -17,7 +18,7 @@ const sections: { id: SettingsSection; label: string; Icon: typeof UserRound }[]
   { id: 'account', label: 'Account', Icon: Shield },
 ];
 
-export function SettingsClient({ id, name: initial, preferences }: { id: string; name: string; preferences: Record<string, unknown> }) {
+export function SettingsClient({ id, name: initial, preferences, email }: { id: string; name: string; preferences: Record<string, unknown>; email: string | null }) {
   const [name, setName] = useState(initial);
   const [activeSection, setActiveSection] = useState<SettingsSection>('appearance');
   const [profileBusy, setProfileBusy] = useState(false);
@@ -143,7 +144,8 @@ export function SettingsClient({ id, name: initial, preferences }: { id: string;
 
       {activeSection === 'account' && (
         <section className="card space-y-3 p-5">
-          <div className="flex items-center gap-2"><Shield className="h-5 w-5 text-primary" /><div><h2 className="font-bold">Account</h2><p className="text-sm text-muted-foreground">Session and sign-in controls.</p></div></div>
+          <div className="flex items-center gap-2"><Shield className="h-5 w-5 text-primary" /><div><h2 className="font-bold">Account</h2><p className="text-sm text-muted-foreground">Password, privacy and sign-in controls.</p></div></div>
+          <AccountSecurity accountId={id} email={email} />
           <div className="rounded-xl border border-border p-3"><p className="text-sm font-semibold">Sign out of Ilm AI</p><p className="mt-1 text-xs text-muted-foreground">This signs you out on this browser.</p><button className="btn-outline mt-3 text-danger" onClick={signOut}><LogOut className="h-4 w-4" />Sign out</button></div>
         </section>
       )}

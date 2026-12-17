@@ -13,8 +13,8 @@ const blocks:LegalBlock[]=[
 'For refund or cancellation requests, see the Refunds & Cancellation Policy. Payments are verified against provider records before credits or plan access are changed.'
 ]},
 {heading:'Privacy requests',paragraphs:[
-'For requests to access, correct or delete personal information, or to ask how content is processed, email contact@ilmai.online. We may ask you to verify account ownership before sharing account-specific information or making changes.'
-]},
+'For requests to access, correct or delete personal information, or to ask how content is processed, email contact@ilmai.online. You can also use the Delete account page. We may ask you to verify account ownership before sharing account-specific information or making changes.'
+],links:[{label:'Request account deletion',href:'/delete-account'}]},
 {heading:'Report a security or abuse issue',paragraphs:[
 'Please report suspected account compromise, exposed credentials, security vulnerabilities or misuse to contact@ilmai.online. Share enough technical detail to help us investigate, but do not publish exploit details or send other users’ private information.'
 ]},

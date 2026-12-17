@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Logo } from '@/components/ui/Logo';
 export type LegalBlock = { heading:string; paragraphs?:string[]; bullets?:string[]; links?:{label:string;href:string}[]; };
-const LINKS=[['/privacy','Privacy'],['/terms','Terms'],['/refunds','Refunds'],['/cookies','Cookies'],['/acceptable-use','Acceptable use'],['/contact','Contact']] as const;
+const LINKS=[['/privacy','Privacy'],['/terms','Terms'],['/refunds','Refunds'],['/cookies','Cookies'],['/acceptable-use','Acceptable use'],['/contact','Contact'],['/delete-account','Delete account']] as const;
 export function LegalPage({title,description,blocks,lastUpdated='25 November 2026'}:{title:string;description:string;blocks:LegalBlock[];lastUpdated?:string}) {
   const support=process.env.SUPPORT_EMAIL?.trim()||'contact@ilmai.online';
   const feedback=process.env.FEEDBACK_EMAIL?.trim()||'feedback@ilmai.online';
