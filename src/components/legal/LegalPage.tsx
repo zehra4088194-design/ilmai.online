@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Logo } from '@/components/ui/Logo';
 export type LegalBlock = { heading:string; paragraphs?:string[]; bullets?:string[]; links?:{label:string;href:string}[]; };
 const LINKS=[['/privacy','Privacy'],['/terms','Terms'],['/refunds','Refunds'],['/cookies','Cookies'],['/acceptable-use','Acceptable use'],['/contact','Contact']] as const;
-export function LegalPage({title,description,blocks}:{title:string;description:string;blocks:LegalBlock[]}) {
+export function LegalPage({title,description,blocks,lastUpdated='25 November 2026'}:{title:string;description:string;blocks:LegalBlock[];lastUpdated?:string}) {
   const support=process.env.SUPPORT_EMAIL?.trim()||'contact@ilmai.online';
   const feedback=process.env.FEEDBACK_EMAIL?.trim()||'feedback@ilmai.online';
   const privacy=process.env.PRIVACY_CONTACT_EMAIL?.trim()||'contact@ilmai.online';
@@ -12,7 +12,7 @@ export function LegalPage({title,description,blocks}:{title:string;description:s
       <p className="text-xs font-semibold uppercase tracking-[.18em] text-primary">Ilm AI · Legal information</p>
       <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">{title}</h1>
       <p className="mt-3 text-base leading-relaxed text-muted-foreground">{description}</p>
-      <p className="mt-3 text-xs text-muted-foreground">Last updated: 25 November 2026</p>
+      <p className="mt-3 text-xs text-muted-foreground">Last updated: {lastUpdated}</p>
       <div className="mt-8 space-y-8">
         {blocks.map((block,index)=><section key={block.heading}>
           <h2 className="text-lg font-bold">{index+1}. {block.heading}</h2>
