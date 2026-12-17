@@ -25,7 +25,7 @@ export function NativeVerification({ action, flow, nonce, signupEnabled }: {
   }
 
   async function complete() {
-    if (pending.current || (isTurnstileEnabled && !token)) return;
+    if (pending.current || (signupEnabled && isTurnstileEnabled && !token)) return;
     pending.current = true; setBusy(true); setError(null);
     try {
       if (!signupEnabled) { send('error', { message: 'New sign-ups are temporarily closed.' }); return; }
