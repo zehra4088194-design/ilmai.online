@@ -16,7 +16,7 @@ type ComparisonLayout = 'portrait' | 'landscape';
 
 const shortName = (id: string | null | undefined, names: Map<string, string>) => (id ? (names.get(id) ?? id.split('/').pop() ?? id) : '');
 
-function Answer({ m, label, boxed, layout, prompt, onRetry, onDifferentModel }: { m: Msg; label: string; boxed: boolean; layout: ComparisonLayout; prompt: string; onRetry: (text:string)=>void; onDifferentModel: (text:string)=>void }) {
+function Answer({ m, label, boxed, layout, prompt, files, onRetry, onDifferentModel }: { m: Msg; label: string; boxed: boolean; layout: ComparisonLayout; prompt: string; files?: Msg['attachments']; onRetry: (text:string, files?: Msg['attachments'])=>void; onDifferentModel: (text:string)=>void }) {
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<'up'|'down'|null>(null);
   const provider = providerFromModelId(m.model);
@@ -46,7 +46,7 @@ function Answer({ m, label, boxed, layout, prompt, onRetry, onDifferentModel }: 
             <button type="button" className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { navigator.clipboard.writeText(m.content); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }} aria-label="Copy answer" title={copied ? 'Copied' : 'Copy'}>{copied ? <Check className="h-4 w-4"/> : <Copy className="h-4 w-4"/>}</button>
             <button type="button" onClick={()=>setFeedback(feedback==='up'?null:'up')} className={cn('grid h-8 w-8 place-items-center rounded-lg hover:bg-muted',feedback==='up'?'text-primary':'text-muted-foreground')} aria-label="Helpful answer" title="Helpful"><ThumbsUp className="h-4 w-4"/></button>
             <button type="button" onClick={()=>setFeedback(feedback==='down'?null:'down')} className={cn('grid h-8 w-8 place-items-center rounded-lg hover:bg-muted',feedback==='down'?'text-danger':'text-muted-foreground')} aria-label="Not helpful" title="Not helpful"><ThumbsDown className="h-4 w-4"/></button>
-            <button type="button" onClick={()=>onRetry(prompt)} className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Try again" title="Try again"><RotateCcw className="h-4 w-4"/></button>
+            <button type="button" onClick={()=>onRetry(prompt, files)} className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Try again" title="Try again"><RotateCcw className="h-4 w-4"/></button>
             <button type="button" onClick={()=>onDifferentModel(prompt)} className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Answer with a different model" title="Answer with a different model"><Shuffle className="h-4 w-4"/></button>
           </div>
         )}
@@ -66,7 +66,7 @@ export function TurnView({
 }: {
   group: Group;
   names: Map<string, string>;
-  onAsk: (t: string) => void;
+  onAsk: (t: string, files?: Msg['attachments']) => void;
   onNewQuiz: (topic: string) => void;
   onDifferentModel: (t: string) => void;
   onMakeComparisonSummary: (turnId: string, answerIds: string[]) => void;
@@ -99,7 +99,7 @@ export function TurnView({
           </div>
         </div>
       )}
-      {n === 1 && <div className="mx-auto w-full"><Answer m={group.answers[0]} label={shortName(group.answers[0].model, names)} boxed={false} layout="portrait" prompt={group.user?.content ?? ''} onRetry={onAsk} onDifferentModel={onDifferentModel} /></div>}
+      {n === 1 && <div className="mx-auto w-full"><Answer m={group.answers[0]} label={shortName(group.answers[0].model, names)} boxed={false} layout="portrait" prompt={group.user?.content ?? ''} files={group.user?.attachments} onRetry={onAsk} onDifferentModel={onDifferentModel} /></div>}
       {n > 1 && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -120,7 +120,7 @@ export function TurnView({
               ? 'flex-col'
               : 'flex-nowrap snap-x snap-mandatory overflow-x-auto overscroll-x-contain pb-3',
           )}>
-            {group.answers.map((a) => <Answer key={a.id} m={a} label={shortName(a.model, names)} boxed layout={comparisonLayout} prompt={group.user?.content ?? ''} onRetry={onAsk} onDifferentModel={onDifferentModel} />)}
+            {group.answers.map((a) => <Answer key={a.id} m={a} label={shortName(a.model, names)} boxed layout={comparisonLayout} prompt={group.user?.content ?? ''} files={group.user?.attachments} onRetry={onAsk} onDifferentModel={onDifferentModel} />)}
           </div>
 
           <section className="rounded-2xl border border-border bg-card/60 p-4">

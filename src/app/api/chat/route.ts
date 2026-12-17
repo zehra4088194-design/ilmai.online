@@ -120,9 +120,9 @@ export const POST = handle(async (req: NextRequest) => {
     key: 'chat:' + userMsg.id + ':' + body.model,
     maxCredits: Math.max(...priced.map((item) => item.credits)),
   });
+  // Answers are streamed live, so a disconnect must not cancel provider work: the user has already
+  // seen text, and only a finished provider stream reports the usage needed to charge for it.
   const ac = new AbortController();
-  if (req.signal.aborted) ac.abort();
-  req.signal.addEventListener('abort', () => ac.abort(), { once: true });
   const started = Date.now();
   const candidates: RouterCandidate[] = autoCandidates.map((candidate) => ({
     id: candidate.id, provider: 'openrouter', priority: candidate.sort + Math.round(candidate.pricePromptPerM * 10),
@@ -198,11 +198,16 @@ export const POST = handle(async (req: NextRequest) => {
   };
 
   const enc = new TextEncoder();
+  let clientGone = false;
   const stream = new ReadableStream({
     async start(controller) {
       const reader = upstream.body!.getReader();
       const dec = new TextDecoder();
       let buf = '';
+      const send = (chunk: string) => {
+        if (clientGone || req.signal.aborted) return;
+        try { controller.enqueue(enc.encode(chunk)); } catch { clientGone = true; }
+      };
       try {
         for (;;) {
           const { done, value } = await reader.read();
@@ -219,7 +224,11 @@ export const POST = handle(async (req: NextRequest) => {
               const j = JSON.parse(data);
               if (j.error) { errMsg = j.error.message ?? 'Upstream error'; continue; }
               const delta = j.choices?.[0]?.delta?.content;
-              if (delta) { full += delta; if(full.length>4_000_000){errMsg='Response exceeded safe size';ac.abort();} }
+              if (delta) {
+                full += delta;
+                if (full.length > 4_000_000) { errMsg = 'Response exceeded safe size'; ac.abort(); }
+                else send(delta);
+              }
               if (j.usage) usage = j.usage;
             } catch { /* partial JSON – ignore */ }
           }
@@ -227,20 +236,19 @@ export const POST = handle(async (req: NextRequest) => {
       } catch (e) {
         if (!ac.signal.aborted) errMsg = e instanceof Error ? e.message : 'Stream error';
       } finally {
-        // Persist each model answer and its usage before the client sees the stream as complete.
+        // Text is already on screen; persist the answer and its usage before the stream is marked complete.
         // This also makes post-comparison synthesis safe to run immediately after all streams finish.
-        try { await finalize(); if(full&&!ac.signal.aborted)controller.enqueue(enc.encode(full)); if(errMsg&&!ac.signal.aborted)controller.enqueue(enc.encode("\n\n"+errMsg)); }
+        try { await finalize(); if (errMsg) send('\n\n⚠️ ' + errMsg); }
         catch (error) {
           console.error('[chat] finalization failed:', error);
           try { await releaseGeneration(reservation, profile.id, ac.signal.aborted); }
           catch (releaseError) { console.error('[chat] reservation release failed:', releaseError); }
-          try { controller.enqueue(enc.encode('\n\n⚠️ This answer could not be saved. Please check your history before retrying.')); }
-          catch { /* disconnected client */ }
+          send('\n\n⚠️ This answer could not be saved. Please check your history before retrying.');
         }
         try { controller.close(); } catch { /* already closed */ }
       }
     },
-    cancel() { ac.abort(); },
+    cancel() { clientGone = true; },
   });
 
   return new Response(stream, {
