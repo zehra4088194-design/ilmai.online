@@ -239,9 +239,10 @@ export function ChatView() {
     }
   }
 
-  const send = useCallback(async (text?: string) => {
+  // `reuse` = a retry: send the original message's files and leave the composer's draft alone.
+  const send = useCallback(async (text?: string, reuse?: Msg['attachments']) => {
     const t = (text ?? input).trim();
-    const selectedAttachments = [...attachments];
+    const selectedAttachments = reuse ?? [...attachments];
     if ((!t && selectedAttachments.length === 0) || busy || uploading) return;
     if (!selected.length) {
       toast('Please choose a model first', 'err');
@@ -250,7 +251,8 @@ export function ChatView() {
     }
     const chosen = [...selected];
     const multi = chosen.length > 1;
-    setInput(''); setBusy(true); busyRef.current = true; setSuggestions([]); sugToken.current++; setSugLoading(false); stick.current = true;
+    if (!reuse) setInput('');
+    setBusy(true); busyRef.current = true; setSuggestions([]); sugToken.current++; setSugLoading(false); stick.current = true;
     if (callActiveRef.current) callPausedRef.current = true;
     aborts.current = [];
 
@@ -267,10 +269,10 @@ export function ChatView() {
       } else {
         umid = (await api<{ id: string }>('/api/conversations/' + cid + '/messages', 'POST', { content: t, attachmentIds })).id;
       }
-      setAttachments([]);
+      if (!reuse) setAttachments([]);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not send', 'err');
-      setBusy(false); busyRef.current = false; setInput(t); resumeVoiceCall();
+      setBusy(false); busyRef.current = false; if (!reuse) setInput(t); resumeVoiceCall();
       return;
     }
 

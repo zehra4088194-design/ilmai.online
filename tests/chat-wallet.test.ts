@@ -70,6 +70,35 @@ describe('chat shared-wallet lifecycle', () => {
     expect(mocks.log).not.toHaveBeenCalled(); // SQL writes the successful usage once.
   });
 
+  it('delivers text before the provider has finished', async () => {
+    let upstream!: ReadableStreamDefaultController<Uint8Array>;
+    const enc = new TextEncoder();
+    mocks.router.mockResolvedValue(new Response(new ReadableStream({ start(c) { upstream = c; } }), { headers: { 'x-ilm-model': model.id } }));
+    const reader = (await POST(request())).body!.getReader();
+    upstream.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Hel' } }] })}\n`));
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('Hel');
+    expect(mocks.settle).not.toHaveBeenCalled();
+    upstream.enqueue(enc.encode(`data: ${JSON.stringify({ usage: { prompt_tokens: 10, completion_tokens: 2, cost: 0.002 } })}\n`));
+    upstream.close();
+    await reader.read();
+    expect(mocks.settle).toHaveBeenCalledOnce();
+  });
+
+  it('still charges and saves the whole answer when the reader disconnects early', async () => {
+    let upstream!: ReadableStreamDefaultController<Uint8Array>;
+    const enc = new TextEncoder();
+    mocks.router.mockResolvedValue(new Response(new ReadableStream({ start(c) { upstream = c; } }), { headers: { 'x-ilm-model': model.id } }));
+    const reader = (await POST(request())).body!.getReader();
+    upstream.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Hel' } }] })}\n`));
+    await reader.read();
+    await reader.cancel();
+    upstream.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'lo' } }] })}\n`));
+    upstream.enqueue(enc.encode(`data: ${JSON.stringify({ usage: { prompt_tokens: 10, completion_tokens: 2, cost: 0.002 } })}\n`));
+    upstream.close();
+    await vi.waitFor(() => expect(mocks.settle).toHaveBeenCalledWith(expect.objectContaining({ charge: 20, message: expect.objectContaining({ content: 'Hello' }) })));
+    expect(mocks.release).not.toHaveBeenCalled();
+  });
+
   it('releases its reserve when the provider request fails', async () => {
     mocks.router.mockRejectedValue(new HttpError(502, 'upstream unavailable'));
     expect((await POST(request())).status).toBe(502);
@@ -96,7 +125,7 @@ describe('chat shared-wallet lifecycle', () => {
     mocks.settle.mockRejectedValue(new Error('database unavailable'));
     const text = await (await POST(request())).text();
     expect(text).toContain('This answer could not be saved');
-    expect(text).not.toContain('Hello');
+    expect(text).toContain('Hello'); // already streamed before settlement ran
     expect(mocks.release).toHaveBeenCalledWith('reservation-id', userId, false);
     errorLog.mockRestore();
   });
