@@ -9,6 +9,7 @@ import { Loader2, Mail, Lock, User } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Logo } from '@/components/ui/Logo';
 import { isTurnstileEnabled, TurnstileCaptcha } from '@/components/TurnstileCaptcha';
+import { SignupConfirmation } from '@/components/SignupConfirmation';
 
 export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'signup'; signupsEnabled?: boolean }) {
   const router = useRouter();
@@ -21,20 +22,20 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
   const [name, setName] = useState('');
   const [busy, setBusy] = useState<'email' | 'google' | null>(null);
   const [err, setErr] = useState<string | null>(sp.get('banned') ? 'Your account is suspended.' : sp.get('error') === 'confirmation' ? 'This confirmation link is invalid or expired. Try signing in or request a password reset.' : sp.get('error') ? 'Sign-in failed. Please try again.' : null);
-  const [info, setInfo] = useState<string | null>(null);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState('');
   const [captchaResetNonce, setCaptchaResetNonce] = useState(0);
   const isSignup = mode === 'signup';
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (inFlight.current || (isSignup && !signupsEnabled)) return;
+    if (inFlight.current || pendingEmail || (isSignup && !signupsEnabled)) return;
     if (isTurnstileEnabled && !captchaToken) {
       setErr('Please complete the security check first.');
       return;
     }
     inFlight.current = true;
-    setBusy('email'); setErr(null); setInfo(null);
+    setBusy('email'); setErr(null);
     try {
       const parsedEmail = z.string().trim().email('Enter a valid email address.').parse(email);
       const supabase = createClient();
@@ -51,7 +52,11 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
           },
         });
         if (error) throw error;
-        if (!data.session) { setPassword(''); setInfo('Check your email for a confirmation link, then continue signing in.'); return; }
+        if (!data.session) {
+          setPassword('');
+          setPendingEmail(parsedEmail);
+          return;
+        }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
           email: parsedEmail,
@@ -75,13 +80,13 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
   }
 
   async function google() {
-    if (inFlight.current || (isSignup && !signupsEnabled)) return;
+    if (inFlight.current || pendingEmail || (isSignup && !signupsEnabled)) return;
     if (isTurnstileEnabled && !captchaToken) {
       setErr('Please complete the security check first.');
       return;
     }
     inFlight.current = true;
-    setBusy('google'); setErr(null); setInfo(null);
+    setBusy('google'); setErr(null);
     try {
       if (isTurnstileEnabled) {
         const response = await fetch('/api/auth/turnstile/verify', {
@@ -111,6 +116,14 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
         setCaptchaResetNonce((value) => value + 1);
       }
     }
+  }
+
+  if (isSignup && pendingEmail) {
+    return <SignupConfirmation email={pendingEmail} next={next} onBack={() => {
+      setCaptchaToken('');
+      setErr(null);
+      setPendingEmail(null);
+    }} />;
   }
 
   return (
@@ -143,7 +156,6 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
             {!isSignup && <div className="text-right text-sm"><Link href="/forgot-password" className="text-primary hover:underline">Forgot password?</Link></div>}
             {isTurnstileEnabled && <TurnstileCaptcha action={isSignup ? 'signup' : 'login'} onToken={setCaptchaToken} resetNonce={captchaResetNonce} />}
             {err && <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{err}</p>}
-            {info && <p role="status" className="rounded-lg bg-accent px-3 py-2 text-sm text-accent-foreground">{info}</p>}
             <button className="btn-primary w-full !py-3" disabled={!!busy || (isTurnstileEnabled && !captchaToken)}>{busy === 'email' && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />}{isSignup ? 'Create account' : 'Sign in'}</button>
             <div className="relative py-1 text-center text-xs text-muted-foreground"><span className="relative z-10 bg-card px-3">or</span><div className="absolute inset-x-0 top-1/2 h-px bg-border" /></div>
             <button type="button" onClick={google} className="btn-outline w-full !py-3" disabled={!!busy || (isTurnstileEnabled && !captchaToken)}>
