@@ -1,0 +1,9 @@
+services:
+  futures-paper:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - paper-state:/data
+    mem_limit: 128m
+volumes:
+  paper-state:
