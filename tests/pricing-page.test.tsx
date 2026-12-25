@@ -41,6 +41,20 @@ describe('pricing page states', () => {
     expect(html).not.toContain('Study-only');
   });
 
+  it('renders a sequential central admin price and free-credit edit on the next render', async () => {
+    const free = { ...pro, id: 'student-free', name: 'Free', cycle: 'none', tier: 'FREE', prices: [] };
+    mocks.getStudyPlans.mockResolvedValueOnce({ status: 'live', plans: [free, { ...pro, prices: [{ currency: 'USD', amount: 2.99, provider: 'paddle' }] }], signupCredits: 500, dailyFreeCreditTarget: 100, transactionFeeRate: 0 });
+    mocks.getStudyPlans.mockResolvedValueOnce({ status: 'live', plans: [free, pro], signupCredits: 731, dailyFreeCreditTarget: 123, transactionFeeRate: 0 });
+    const first = await render();
+    expect(first).toContain('$2.99');
+    expect(first).toContain('Daily free wallet top-up target: 100 credits');
+    const second = await render();
+    expect(second).toContain('$3.49');
+    expect(second).not.toContain('$2.99');
+    expect(second).toContain('731');
+    expect(second).toContain('Daily free wallet top-up target: 123 credits');
+  });
+
   it('renders stale prices with the warning and current-price link', async () => {
     mocks.getStudyPlans.mockResolvedValue({ status: 'stale', plans: [pro], transactionFeeRate: 0 });
     const html = await render();

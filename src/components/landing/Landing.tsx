@@ -5,7 +5,9 @@ import { Sparkles, ArrowRight, ShieldCheck, Zap, Languages } from 'lucide-react'
 import { iconFor } from '@/components/icons';
 import { Logo } from '@/components/ui/Logo';
 
-const fade = (i = 0) => ({ initial: { opacity: 0, y: 24 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: '-60px' }, transition: { duration: 0.6, delay: i * 0.07, ease: [0.22, 1, 0.36, 1] as const } });
+// Never hide the primary content until client animation/hydration: it must be
+// readable on slow connections, with reduced motion, or without JavaScript.
+const fade = (_i = 0) => ({ initial: false as const, animate: { opacity: 1, y: 0 } });
 
 type LandingFeature = { key: string; label: string; description: string; icon: string };
 
