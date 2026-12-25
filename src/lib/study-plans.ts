@@ -31,7 +31,7 @@ export type PlansResult = { plans: StudyPlan[]; signupCredits: number | null; da
 let lastGood: (Omit<PlansResult, 'status'> & { at: number }) | null = null;
 
 /**
- * Plans exactly as set in the ilmai.study admin panel. Server-side fetch, revalidated every 60 s, 4 s timeout,
+ * Plans exactly as set in the ilmai.study admin panel. Server-side uncached fetch on every pricing request, 4 s timeout,
  * graceful fallback (stale copy, else empty list - the page then links to ilmai.study).
  */
 export async function getStudyPlans(): Promise<PlansResult> {
@@ -39,7 +39,7 @@ export async function getStudyPlans(): Promise<PlansResult> {
   const timer = setTimeout(() => controller.abort(), 4000);
   try {
     const response = await fetch(`${env.studyAppUrl}/api/public/plans?audience=online`, {
-      next: { revalidate: 60 },
+      cache: 'no-store',
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });

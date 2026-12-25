@@ -67,8 +67,8 @@ export async function PricingContent({ cycle: requestedCycle, account }: { cycle
             {free
               ? account ? <span className="btn-outline w-full justify-center">{account.tier === 'free' ? 'Current tier' : 'Free tier'}</span> : <Link href="/signup" className="btn-outline w-full justify-center">Start for free<ArrowRight className="h-4 w-4" /></Link>
               : account && account.tier !== 'free' ? <a href={`${env.studyAppUrl}/subscription`} className="btn-outline w-full justify-center">Manage membership<ArrowRight className="h-4 w-4" /></a>
-                : usd ? <a href={checkoutHref(plan)} className={`${popular ? 'btn-primary' : 'btn-outline'} w-full justify-center`}>Choose {plan.name}<ArrowRight className="h-4 w-4" /></a>
-                : <a href={`${env.studyAppUrl}/subscription`} className="btn-outline w-full justify-center">Check availability<ArrowRight className="h-4 w-4" /></a>}
+                : status === 'live' && usd ? <a href={checkoutHref(plan)} className={`${popular ? 'btn-primary' : 'btn-outline'} w-full justify-center`}>Choose {plan.name}<ArrowRight className="h-4 w-4" /></a>
+                : <a href={`${env.studyAppUrl}/subscription`} className="btn-outline w-full justify-center">{status === 'stale' ? 'Check current availability' : 'Check availability'}<ArrowRight className="h-4 w-4" /></a>}
             </div>
             <ul className="mt-4 flex-1 space-y-1.5 border-t border-border pt-3 text-sm">
               {onlineFeatures.map((f) => <li key={f.key} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 public-accent" /><span>{f.label}</span></li>)}

@@ -20,7 +20,7 @@ describe('study plan feed', () => {
     const result = await getStudyPlans();
     expect(result).toMatchObject({ status: 'live', transactionFeeRate: 0.05, plans: [plan], signupCredits: 731, dailyFreeCreditTarget: 123 });
     expect(fetchMock).toHaveBeenCalledWith('https://study.example.test/api/public/plans?audience=online',
-      expect.objectContaining({ next: { revalidate: 60 }, signal: expect.any(AbortSignal) }));
+      expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) }));
   });
 
   it('keeps the last valid response on upstream failure and expires the stale copy after a day', async () => {

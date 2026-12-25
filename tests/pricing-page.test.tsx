@@ -61,6 +61,9 @@ describe('pricing page states', () => {
     expect(html).toContain('last known prices');
     expect(html).toContain('$3.49');
     expect(html).toContain('https://study.example.test/subscription');
+    expect(html).toContain('Check current availability');
+    expect(html).not.toContain('Choose Pro');
+    expect(html).not.toContain('checkout?plan=');
   });
 
   it('renders an unavailable feed without broken cards', async () => {
