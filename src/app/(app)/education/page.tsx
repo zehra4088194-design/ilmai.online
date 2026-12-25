@@ -42,7 +42,7 @@ export default async function EducationPage() {
             <p className="mt-1 text-sm text-muted-foreground">Build learning materials with AI.</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {cards.map(({ title, description, href, Icon, state, plan }) => (
+            {cards.filter((card) => card.state !== 'hidden').map(({ title, description, href, Icon, state, plan }) => (
               <Link key={title} href={href} className="group rounded-xl border border-border bg-card p-5 transition hover:border-primary/60 hover:bg-muted/50">
                 <div className="mb-5 flex items-center justify-between">
                   <span className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary"><Icon className="h-5 w-5" /></span>
@@ -55,6 +55,7 @@ export default async function EducationPage() {
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{description}</p>
               </Link>
             ))}
+            {cards.every((card) => card.state === 'hidden') && <p className="rounded-xl border border-border p-5 text-sm text-muted-foreground sm:col-span-2">No education tools are visible on your account right now.</p>}
           </div>
         </div>
       </div>

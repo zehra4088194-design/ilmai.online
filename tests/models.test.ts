@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isChatCapable } from '@/lib/models';
+import { isChatCapable, selectableModelDefault } from '@/lib/models';
 
 describe('chat model capability filtering', () => {
   it('excludes OpenRouter batch-only variants from synchronous chat', () => {
@@ -24,5 +24,19 @@ describe('chat model capability filtering', () => {
       name: 'Gemma 4 31B (free)',
       outputModalities: ['text'],
     })).toBe(true);
+  });
+});
+
+describe('authorized default model selection', () => {
+  const free = { id: 'allowed', tier: 'free' as const, enabled: true, isDefault: false, isFree: true };
+  const elite = { id: 'premium', tier: 'elite' as const, enabled: true, isDefault: true, isFree: false };
+  const disabled = { id: 'disabled', tier: 'free' as const, enabled: false, isDefault: true, isFree: true };
+  it('does not keep an old paid or disabled selection after a downgrade', () => {
+    expect(selectableModelDefault([elite, disabled, free], 'free', false, 'premium')).toBe('allowed');
+    expect(selectableModelDefault([elite, disabled, free], 'free', false, 'disabled')).toBe('allowed');
+  });
+  it('uses a verified preferred model and returns null if no eligible models remain', () => {
+    expect(selectableModelDefault([elite, free], 'elite', false, 'premium')).toBe('premium');
+    expect(selectableModelDefault([elite, disabled], 'free', false)).toBeNull();
   });
 });

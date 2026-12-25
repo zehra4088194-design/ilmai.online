@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Plus, Search, Pin, Pencil, Trash2, ShieldCheck, Menu, X, MessageCircle, Image as ImageIcon, Video, GraduationCap, FolderKanban, Library as LibraryIcon, Folder, FolderPlus, FolderInput, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Compass, ClipboardCheck, Presentation as PresentationIcon } from 'lucide-react';
+import { Plus, Search, Pin, Pencil, Trash2, ShieldCheck, Menu, X, MessageCircle, Image as ImageIcon, Video, GraduationCap, FolderKanban, Library as LibraryIcon, Folder, FolderPlus, FolderInput, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Compass, ClipboardCheck, Presentation as PresentationIcon, CreditCard } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/ui/Logo';
 import { ThemeModeToggle } from '@/components/chat/ThemeModeToggle';
 import { cn, fmtNum } from '@/lib/utils';
@@ -43,14 +43,21 @@ export function AppShell({ user, features, announcement, banner, children }: {
   const [conversations, setConversations] = useState<Conv[]>([]);
   const [folders, setFolders] = useState<ChatFolder[]>([]);
   const pathname = usePathname();
+  const router = useRouter();
+  const planRefreshRequested = useRef<string | null>(null);
+  useEffect(() => { planRefreshRequested.current = null; }, [user.plan, user.isAdmin]);
 
   const refreshConversations = useCallback(async () => {
-    const r = await fetch('/api/conversations', { cache: 'no-store' });
-    if (r.ok) setConversations((await r.json()).conversations);
+    try {
+      const r = await fetch('/api/conversations', { cache: 'no-store' });
+      if (r.ok) { const data = await r.json(); if (Array.isArray(data.conversations)) setConversations(data.conversations); }
+    } catch { /* Keep previously loaded history when offline. */ }
   }, []);
   const refreshFolders = useCallback(async () => {
-    const r = await fetch('/api/chat-folders', { cache: 'no-store' });
-    if (r.ok) setFolders((await r.json()).folders);
+    try {
+      const r = await fetch('/api/chat-folders', { cache: 'no-store' });
+      if (r.ok) { const data = await r.json(); if (Array.isArray(data.folders)) setFolders(data.folders); }
+    } catch { /* Keep folders visible when offline. */ }
   }, []);
 
   const walletRequest = useRef<{ controller: AbortController; promise: Promise<void> } | null>(null);
@@ -65,6 +72,13 @@ export function AppShell({ user, features, announcement, banner, children }: {
         const account = await r.json();
         if (!controller.signal.aborted && account.id === user.id && typeof account.credits === 'number' && Number.isFinite(account.credits)) {
           setCredits(account.credits);
+          // Entitlements can change during a tab session (purchase, expiry, role change).
+          // Re-run the server layout to get matching authorized feature states, not a client guess.
+          if (['free', 'pro', 'elite'].includes(account.plan) && typeof account.isAdmin === 'boolean' &&
+              (account.plan !== user.plan || account.isAdmin !== user.isAdmin)) {
+            const requested = `${account.plan}:${account.isAdmin}`;
+            if (planRefreshRequested.current !== requested) { planRefreshRequested.current = requested; router.refresh(); }
+          }
         }
       } catch {
         // A transient network error must not reset the shared balance.
@@ -75,7 +89,7 @@ export function AppShell({ user, features, announcement, banner, children }: {
     })();
     walletRequest.current = { controller, promise };
     return promise;
-  }, [user.id]);
+  }, [user.id, user.plan, user.isAdmin, router]);
 
   // Foreground-only automatic balance refresh. Keep explicit refresh after AI operations.
   useEffect(() => {
@@ -98,6 +112,12 @@ export function AppShell({ user, features, announcement, banner, children }: {
   useEffect(() => { refreshConversations(); refreshFolders(); }, [refreshConversations, refreshFolders]);
   useEffect(() => { if (appearanceLoaded) { try { if (!localStorage.getItem('ilm-appearance') && user.appearance) updateAppearance({ ...DEFAULT_APPEARANCE, ...user.appearance }); } catch { if (user.appearance) updateAppearance({ ...DEFAULT_APPEARANCE, ...user.appearance }); } } }, [appearanceLoaded, user.appearance, updateAppearance]);
   useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [open]);
 
   const featureOn = useCallback((key: string) => features.some((f) => f.key === key && f.state === 'active'), [features]);
   const value = useMemo(() => ({
@@ -116,9 +136,9 @@ export function AppShell({ user, features, announcement, banner, children }: {
           {open && (
             <>
               <motion.div className="fixed inset-0 z-40 bg-black/65 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)} />
-              <motion.aside className="fixed inset-y-0 left-0 z-50 flex w-[16rem] max-w-[88vw] border-r border-border bg-card lg:hidden" initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ type: 'spring', damping: 30, stiffness: 320 }}>
-                <button className="btn-ghost absolute right-2 top-2 z-10 h-8 w-8 !p-0" onClick={() => setOpen(false)} aria-label="Close"><X className="h-4 w-4" /></button>
-                <Sidebar />
+              <motion.aside role="dialog" aria-modal="true" aria-label="Navigation menu" className="fixed inset-y-0 left-0 z-50 flex w-[18rem] max-w-[92vw] flex-col border-r border-border bg-card lg:hidden" initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ type: 'spring', damping: 30, stiffness: 320 }}>
+                <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2"><span className="text-sm font-semibold">Navigation</span><button className="btn-ghost h-9 w-9 !p-0" onClick={() => setOpen(false)} aria-label="Close menu"><X className="h-5 w-5" /></button></div>
+                <div className="min-h-0 flex-1"><Sidebar /></div>
               </motion.aside>
             </>
           )}
@@ -293,7 +313,8 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
           {presentationFeature&&<Link href="/tools/presentations" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/tools/presentations')?'bg-accent text-primary':'text-muted-foreground')} title="Presentation Builder" aria-label="Presentation Builder"><PresentationIcon className="h-4 w-4"/></Link>}
         </nav>
         <div className="flex flex-col items-center gap-2 border-t border-border pt-3">
-          <span className="text-center text-[9px] font-semibold leading-tight text-muted-foreground" title={user.isAdmin ? 'Unlimited credits' : fmtNum(credits) + ' credits remaining'}>{user.isAdmin ? '∞' : fmtNum(credits)}</span>
+          <Link href="/plans" className="grid h-9 w-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted" title="Plans and credits" aria-label="Plans and credits"><CreditCard className="h-4 w-4"/></Link>
+          <span className="text-center text-[9px] font-semibold leading-tight text-muted-foreground" title={user.isAdmin ? 'Unlimited credits' : credits.toLocaleString() + ' credits remaining'}>{user.isAdmin ? '∞' : fmtNum(credits)}</span>
           <button type="button" onClick={onCollapse} className="grid h-9 w-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-primary" title="Expand sidebar" aria-label="Expand sidebar"><PanelLeftOpen className="h-4 w-4"/></button>
           <Link href="/settings" className="grid h-9 w-9 place-items-center rounded-full bg-muted text-xs font-bold text-primary" title={(user.name||'Account') + ' · account settings'} aria-label="Account settings">{(user.name||user.email||'A').slice(0,1).toUpperCase()}</Link>
           {user.isAdmin&&<Link href="/admin" className="grid h-9 w-9 place-items-center rounded-xl text-primary hover:bg-muted" title="Admin panel" aria-label="Admin panel"><ShieldCheck className="h-4 w-4"/></Link>}
@@ -469,12 +490,13 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
           </div>
         </nav>
 
+        <Link href="/plans" className={cn(navClass('/plans'), 'border border-border bg-muted/40')}><CreditCard className="h-4 w-4 shrink-0 text-primary"/><span className="min-w-0 flex-1 truncate">Plans &amp; credits</span><span className="badge uppercase">{user.plan}</span></Link>
         <div className="flex min-w-0 items-center gap-2 border-t border-border px-1 pt-3">
           <Link href="/settings" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1 py-1.5 hover:bg-muted" title="Open account settings">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-bold text-primary">{(user.name || user.email || 'A').slice(0, 1).toUpperCase()}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-semibold leading-tight text-foreground">{user.name || 'Account'}</span>
-              <span className="mt-1 block truncate text-[11px] leading-tight text-muted-foreground">{user.isAdmin?'Unlimited credits':fmtNum(credits)+' credits remaining'}</span>
+              <span className="mt-1 block truncate text-[11px] leading-tight text-muted-foreground">{user.isAdmin?'Unlimited credits':credits.toLocaleString()+' credits remaining'}</span>
             </span>
           </Link>
           {user.isAdmin && <Link href="/admin" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-primary hover:bg-muted" title="Admin panel" aria-label="Admin panel"><ShieldCheck className="h-4 w-4"/></Link>}

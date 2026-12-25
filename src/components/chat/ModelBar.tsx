@@ -112,7 +112,7 @@ export function ModelBar({
 
   return (
     <div ref={ref} className="relative flex min-w-0 flex-1 flex-col gap-1.5">
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-col items-stretch gap-1.5 sm:flex-row sm:items-center sm:gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
           <AnimatePresence initial={false}>
             {selected.slice(0, 2).map((id) => (
@@ -130,7 +130,7 @@ export function ModelBar({
             <Plus className="h-3 w-3" />{compareMode ? 'Add model' : 'Choose model'}<ChevronDown className={cn('h-3 w-3 transition', open && 'rotate-180')} />
           </button>
         </div>
-        <div className="flex shrink-0 items-center rounded-full border border-border bg-muted/50 p-0.5">
+        <div className="flex w-fit max-w-full shrink-0 items-center self-start rounded-full border border-border bg-muted/50 p-0.5 sm:self-auto">
           <button type="button" disabled={disabled} onClick={() => onCompareModeChange?.(false)}
             className={cn('flex h-7 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition', !compareMode ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
             aria-pressed={!compareMode} title="Use one model">

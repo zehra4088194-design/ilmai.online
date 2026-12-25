@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-const mocks = vi.hoisted(() => ({ getStudyPlans: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getStudyPlans: vi.fn(), getFeatureFlags: vi.fn() }));
 vi.mock('@/lib/env', () => ({ env: { studyAppUrl: 'https://study.example.test' } }));
 vi.mock('@/lib/study-plans', async (original) => ({ ...await original<object>(), getStudyPlans: mocks.getStudyPlans }));
+vi.mock('@/lib/features', async (original) => ({ ...await original<object>(), getFeatureFlags: mocks.getFeatureFlags }));
 import PricingPage from '@/app/pricing/page';
+import { PricingContent } from '@/components/billing/PricingContent';
 
 const pro = { id: 'student-pro-monthly', name: 'Pro', family: 'student', cycle: 'monthly', tier: 'PRO',
   description: 'Shared credits', features: ['Premium models'], sortOrder: 1,
   creditsPerPeriod: 12000, periodDays: 30, prices: [{ currency: 'USD', amount: 3.49, provider: 'paddle' }] };
-beforeEach(() => { mocks.getStudyPlans.mockReset(); });
+const flag = { key: 'text_chat', label: 'Online chat', description: 'Talk to AI', icon: 'message-square', enabled: true, visible: true, coming_soon: false, min_plan: 'free', sort_order: 1, config: {} };
+beforeEach(() => { mocks.getStudyPlans.mockReset(); mocks.getFeatureFlags.mockResolvedValue([flag]); });
 const render = async (cycle?: string) => renderToStaticMarkup(await PricingPage({ searchParams: Promise.resolve({ cycle }) }));
 
 describe('pricing page states', () => {
@@ -23,12 +26,44 @@ describe('pricing page states', () => {
     expect(html).not.toContain('last known prices');
   });
 
+  it('shows central signup grant and daily target without Study-only or unavailable features', async () => {
+    mocks.getStudyPlans.mockResolvedValue({ status: 'live', plans: [{ ...pro, tier: 'FREE', cycle: 'none', name: 'Free', description: 'Study-only', features: ['Parent Link', 'University Hub'], prices: [] }, pro], signupCredits: 731, dailyFreeCreditTarget: 123, transactionFeeRate: 0 });
+    mocks.getFeatureFlags.mockResolvedValue([flag, { ...flag, key: 'image_generation', label: 'Image creation', min_plan: 'pro' }, { ...flag, key: 'video_generation', label: 'Disabled video', enabled: false }, { ...flag, key: 'voice_input', label: 'Hidden voice', visible: false }]);
+    const html = await render();
+    expect(html).toContain('731');
+    expect(html).toContain('Daily free wallet top-up target: 123 credits');
+    expect(html).toContain('Online chat');
+    expect(html).toContain('Image creation');
+    expect(html).not.toContain('Parent Link');
+    expect(html).not.toContain('University Hub');
+    expect(html).not.toContain('Disabled video');
+    expect(html).not.toContain('Hidden voice');
+    expect(html).not.toContain('Study-only');
+  });
+
+  it('renders a sequential central admin price and free-credit edit on the next render', async () => {
+    const free = { ...pro, id: 'student-free', name: 'Free', cycle: 'none', tier: 'FREE', prices: [] };
+    mocks.getStudyPlans.mockResolvedValueOnce({ status: 'live', plans: [free, { ...pro, prices: [{ currency: 'USD', amount: 2.99, provider: 'paddle' }] }], signupCredits: 500, dailyFreeCreditTarget: 100, transactionFeeRate: 0 });
+    mocks.getStudyPlans.mockResolvedValueOnce({ status: 'live', plans: [free, pro], signupCredits: 731, dailyFreeCreditTarget: 123, transactionFeeRate: 0 });
+    const first = await render();
+    expect(first).toContain('$2.99');
+    expect(first).toContain('Daily free wallet top-up target: 100 credits');
+    const second = await render();
+    expect(second).toContain('$3.49');
+    expect(second).not.toContain('$2.99');
+    expect(second).toContain('731');
+    expect(second).toContain('Daily free wallet top-up target: 123 credits');
+  });
+
   it('renders stale prices with the warning and current-price link', async () => {
     mocks.getStudyPlans.mockResolvedValue({ status: 'stale', plans: [pro], transactionFeeRate: 0 });
     const html = await render();
     expect(html).toContain('last known prices');
     expect(html).toContain('$3.49');
     expect(html).toContain('https://study.example.test/subscription');
+    expect(html).toContain('Check current availability');
+    expect(html).not.toContain('Choose Pro');
+    expect(html).not.toContain('checkout?plan=');
   });
 
   it('renders an unavailable feed without broken cards', async () => {
@@ -46,6 +81,15 @@ describe('pricing page states', () => {
     expect(html).toContain('Check availability');
     expect(html).not.toContain('Choose Pro');
     expect(html).not.toContain('>Free<');
+  });
+
+  it('keeps paid accounts inside membership management without another purchase action', async () => {
+    mocks.getStudyPlans.mockResolvedValue({ status: 'live', plans: [pro], transactionFeeRate: 0 });
+    const html = renderToStaticMarkup(await PricingContent({ account: { tier: 'pro', availableCredits: 347 } }));
+    expect(html).toContain('347');
+    expect(html).toContain('pro tier');
+    expect(html).toContain('Manage membership');
+    expect(html).not.toContain('Choose Pro');
   });
 
   it('keeps the free card and selects the requested annual billing cycle', async () => {

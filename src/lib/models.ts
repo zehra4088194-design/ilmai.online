@@ -26,7 +26,12 @@ export type ModelInfo = {
 
 export const tierByPrice = (perM: number): Plan => (perM < 1.5 ? 'free' : perM < 12 ? 'pro' : 'elite');
 const RANK: Record<Plan, number> = { free: 0, pro: 1, elite: 2 };
-export const canUseTier = (plan: Plan, tier: Plan) => RANK[plan] >= RANK[tier];
+export const canUseTier = (plan: Plan, tier: Plan) => Object.hasOwn(RANK, plan) && Object.hasOwn(RANK, tier) && RANK[plan] >= RANK[tier];
+
+export function selectableModelDefault(list: Pick<ModelInfo, 'id' | 'tier' | 'enabled' | 'isDefault' | 'isFree'>[], plan: Plan, isAdmin: boolean, preferred?: string | null): string | null {
+  const eligible = list.filter((model) => model.enabled && (isAdmin || canUseTier(plan, model.tier)));
+  return eligible.find((model) => model.id === preferred)?.id ?? eligible.find((model) => model.isDefault)?.id ?? eligible.find((model) => model.isFree)?.id ?? eligible[0]?.id ?? null;
+}
 
 type Row = { model_id: string; enabled: boolean; display_name: string | null; tier: Plan; is_default: boolean; sort_order: number; notes: string | null };
 

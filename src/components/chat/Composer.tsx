@@ -42,6 +42,10 @@ export function Composer({
   const [lockMode, setLockMode] = useState<'auto'|'open'|'folded'>('auto');
   const [lockLoaded, setLockLoaded] = useState(false);
   const toast = useToast();
+  const canUseVoice = features.some((f) => f.key === 'voice_input' && f.state === 'active');
+  useEffect(() => {
+    if (!canUseVoice) { try { recognition.current?.abort(); } catch { /* already stopped */ } setDictating(false); }
+  }, [canUseVoice]);
 
   useEffect(() => {
     try {
@@ -97,6 +101,7 @@ export function Composer({
   }, []);
 
   function toggleDictation() {
+    if (!canUseVoice) return;
     if (dictating) {
       recognition.current?.stop();
       setDictating(false);
@@ -165,7 +170,7 @@ export function Composer({
         <div className={cn('composer-fold', expanded && 'is-open', expanded && settled && 'is-settled')} aria-hidden={!expanded} inert={!expanded}>
           <div className="composer-fold-inner">
             <div className="p-2 sm:p-2.5">
-      {modelSlot && <div className="mb-1.5 flex min-w-0 items-center gap-2 border-b border-border/70 pb-1.5">{modelSlot}
+      {modelSlot && <div className="mb-1.5 flex min-w-0 items-start gap-2 border-b border-border/70 pb-1.5 sm:items-center">{modelSlot}
         <button type="button" onClick={toggleComposerLock} className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-lg transition hover:bg-muted',lockMode!=='auto'?'bg-primary/10 text-primary':'text-muted-foreground')} title={lockMode==='open'?'Unlock expanded composer':'Lock composer open'} aria-label="Toggle composer lock">
           {lockMode==='open'?<Lock className="h-4 w-4"/>:<Unlock className="h-4 w-4"/>}
         </button>
@@ -215,12 +220,12 @@ export function Composer({
                 <Paperclip className="h-[18px] w-[18px]" />
               </button>
             )} />
-        ) : (
+        ) : uploadFeature && uploadFeature.state !== 'hidden' ? (
           <button type="button" aria-label="Attach files" onClick={() => uploadFeature && onUnavailable(uploadFeature)}
             disabled={!uploadFeature || busy || uploading} className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-40">
             <Paperclip className="h-[18px] w-[18px]" />
           </button>
-        )}
+        ) : null}
 
 <textarea ref={ta} rows={1} dir="auto" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy && !uploading) onSend(); } }}
@@ -248,17 +253,17 @@ export function Composer({
         </label>
 
         <div className="ml-auto flex items-center gap-1">
-          {callActive && <span className="mr-1 flex items-center gap-1 rounded-full bg-primary/10 px-2 py-1 text-[10px] font-medium text-primary" aria-live="polite"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />{callStatus === 'speaking' ? 'Speaking' : callStatus === 'thinking' ? 'Thinking' : 'Listening'}</span>}
-          <button type="button" onClick={toggleDictation} disabled={busy || uploading} aria-label={dictating ? 'Stop dictation' : 'Dictate'}
+          {canUseVoice && callActive && <span className="mr-1 flex items-center gap-1 rounded-full bg-primary/10 px-2 py-1 text-[10px] font-medium text-primary" aria-live="polite"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />{callStatus === 'speaking' ? 'Speaking' : callStatus === 'thinking' ? 'Thinking' : 'Listening'}</span>}
+          {canUseVoice && <button type="button" onClick={toggleDictation} disabled={busy || uploading} aria-label={dictating ? 'Stop dictation' : 'Dictate'}
             title={dictating ? 'Stop dictation' : 'Dictate prompt'}
             className={cn('grid h-9 w-9 place-items-center rounded-full transition hover:bg-muted', dictating ? 'text-danger' : 'text-muted-foreground')}>
             {dictating ? <MicOff className="h-[18px] w-[18px]" /> : <Mic className="h-[18px] w-[18px]" />}
-          </button>
-          <button type="button" onClick={onToggleCall} disabled={!onToggleCall || (!callActive && (busy || uploading))} aria-label={callActive ? 'End voice call' : 'Start voice call'}
+          </button>}
+          {canUseVoice && onToggleCall && <button type="button" onClick={onToggleCall} disabled={!onToggleCall || (!callActive && (busy || uploading))} aria-label={callActive ? 'End voice call' : 'Start voice call'}
             title={callActive ? 'End voice call' : 'Voice call'}
             className={cn('grid h-9 w-9 place-items-center rounded-full transition hover:bg-muted', callActive ? 'bg-danger/10 text-danger' : 'text-muted-foreground')}>
             {callActive ? <PhoneOff className="h-[18px] w-[18px]" /> : <PhoneCall className="h-[18px] w-[18px]" />}
-          </button>
+          </button>}
           {busy ? (
             <button type="button" onClick={onStop} className="btn-primary h-10 w-10 !rounded-full !p-0" aria-label="Stop response"><Square className="h-4 w-4 fill-current" /></button>
           ) : (

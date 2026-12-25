@@ -21,16 +21,17 @@ const Plan = z.object({
   prices: z.array(Price).default([]),
   checkoutUrl: z.string().nullable().optional(),
 });
-const Payload = z.object({ plans: z.array(Plan), generatedAt: z.string().optional(), transactionFeeRate: z.number().min(0).max(1).default(0) });
+const Credits = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().default(null);
+const Payload = z.object({ plans: z.array(Plan), signupCredits: Credits, dailyFreeCreditTarget: Credits, generatedAt: z.string().optional(), transactionFeeRate: z.number().min(0).max(1).default(0) });
 export type StudyPlan = z.infer<typeof Plan>;
 
-export type PlansResult = { plans: StudyPlan[]; transactionFeeRate: number; status: 'live' | 'stale' | 'unavailable' };
+export type PlansResult = { plans: StudyPlan[]; signupCredits: number | null; dailyFreeCreditTarget: number | null; transactionFeeRate: number; status: 'live' | 'stale' | 'unavailable' };
 
 // Last good response, so a short ilmai.study outage does not blank the pricing page.
-let lastGood: { at: number; plans: StudyPlan[]; transactionFeeRate: number } | null = null;
+let lastGood: (Omit<PlansResult, 'status'> & { at: number }) | null = null;
 
 /**
- * Plans exactly as set in the ilmai.study admin panel. Server-side fetch, revalidated every 60 s, 4 s timeout,
+ * Plans exactly as set in the ilmai.study admin panel. Server-side uncached fetch on every pricing request, 4 s timeout,
  * graceful fallback (stale copy, else empty list - the page then links to ilmai.study).
  */
 export async function getStudyPlans(): Promise<PlansResult> {
@@ -38,18 +39,19 @@ export async function getStudyPlans(): Promise<PlansResult> {
   const timer = setTimeout(() => controller.abort(), 4000);
   try {
     const response = await fetch(`${env.studyAppUrl}/api/public/plans?audience=online`, {
-      next: { revalidate: 60 },
+      cache: 'no-store',
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });
     if (!response.ok) throw new Error(`plans endpoint returned ${response.status}`);
     const parsed = Payload.parse(await response.json());
-    lastGood = { at: Date.now(), plans: parsed.plans, transactionFeeRate: parsed.transactionFeeRate };
-    return { plans: parsed.plans, transactionFeeRate: parsed.transactionFeeRate, status: 'live' };
+    const result = { plans: parsed.plans, signupCredits: parsed.signupCredits, dailyFreeCreditTarget: parsed.dailyFreeCreditTarget, transactionFeeRate: parsed.transactionFeeRate };
+    lastGood = { at: Date.now(), ...result };
+    return { ...result, status: 'live' };
   } catch (error) {
     console.warn('[pricing] ilmai.study plans unavailable:', error instanceof Error ? error.message : error);
-    if (lastGood && Date.now() - lastGood.at <= 24 * 60 * 60 * 1000) return { plans: lastGood.plans, transactionFeeRate: lastGood.transactionFeeRate, status: 'stale' };
-    return { plans: [], transactionFeeRate: 0, status: 'unavailable' };
+    if (lastGood && Date.now() - lastGood.at <= 24 * 60 * 60 * 1000) return { plans: lastGood.plans, signupCredits: lastGood.signupCredits, dailyFreeCreditTarget: lastGood.dailyFreeCreditTarget, transactionFeeRate: lastGood.transactionFeeRate, status: 'stale' };
+    return { plans: [], signupCredits: null, dailyFreeCreditTarget: null, transactionFeeRate: 0, status: 'unavailable' };
   } finally {
     clearTimeout(timer);
   }

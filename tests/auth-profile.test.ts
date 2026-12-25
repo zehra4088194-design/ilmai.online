@@ -53,6 +53,16 @@ describe('server profile lookup (shared Supabase)', () => {
     expect((await getAuth())?.profile.plan).toBe('free');
   });
 
+  it.each([new Date(Date.now() - 1).toISOString(), 'invalid-date'])('denies expired or invalid dated grants (%s)', async (subscription_expires_at) => {
+    mocks.studyMaybeSingle.mockResolvedValue({ data: { subscription_tier: 'ELITE', role: 'student', subscription_expires_at }, error: null });
+    expect((await getAuth())?.profile.plan).toBe('free');
+  });
+
+  it.each([null, new Date(Date.now() + 86_400_000).toISOString()])('honors active or non-expiring grants (%s)', async (subscription_expires_at) => {
+    mocks.studyMaybeSingle.mockResolvedValue({ data: { subscription_tier: 'ELITE', role: 'student', subscription_expires_at }, error: null });
+    expect((await getAuth())?.profile.plan).toBe('elite');
+  });
+
   it('treats a frozen wallet as a suspended account', async () => {
     mocks.walletRpc.mockResolvedValue({ data: { walletBalance: 5, frozen: true }, error: null });
     expect((await getAuth())?.profile.is_banned).toBe(true);

@@ -7,7 +7,7 @@ import type { PickerModel } from '@/components/chat/ModelPicker';
  * on this browser. Single mode always runs exactly one model; compare mode allows
  * up to the admin-configured concurrent model limit when the account has that feature.
  */
-export function useModels() {
+export function useModels(entitlementKey: string) {
   const [models, setModels] = useState<PickerModel[]>([]);
   const [selected, setSelectedState] = useState<string[]>([]);
   const [maxParallel, setMax] = useState(1);
@@ -23,6 +23,8 @@ export function useModels() {
     let alive = true;
     setLoading(true);
     setError(null);
+    setModels([]);
+    setSelectedState([]);
 
     fetch('/api/models', { cache: 'no-store' })
       .then(async (response) => {
@@ -84,7 +86,7 @@ export function useModels() {
     return () => {
       alive = false;
     };
-  }, [retryKey]);
+  }, [retryKey, entitlementKey]);
 
   const persist = (ids: string[]) => {
     setSelectedState(ids);
@@ -117,6 +119,7 @@ export function useModels() {
   }, [multi]);
 
   const toggle = useCallback((id: string) => {
+    if (!models.some((model) => model.id === id && !model.locked)) return;
     setSelectedState((current) => {
       let next: string[];
       if (current.includes(id)) {
@@ -135,7 +138,7 @@ export function useModels() {
       }
       return next;
     });
-  }, [maxParallel, compareMode, multi]);
+  }, [maxParallel, compareMode, multi, models]);
 
   return {
     models,
