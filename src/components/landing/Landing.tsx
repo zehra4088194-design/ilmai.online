@@ -46,7 +46,7 @@ export function Landing({ features }: { features: LandingFeature[] }) {
             <div className="flex items-center gap-2"><Sparkles className="h-4 w-4 public-accent"/><span className="text-sm font-semibold">Sample AI conversation</span></div>
             <span className="badge shrink-0">Example</span>
           </div>
-          <div className="ml-auto mb-4 w-fit max-w-[90%] rounded-2xl rounded-br-md bg-primary px-4 py-3 text-sm text-primary-foreground">Explain photosynthesis in simple terms.</div>
+          <div className="ml-auto mb-4 w-fit max-w-[90%] rounded-2xl rounded-br-md public-demo-user px-4 py-3 text-sm">Explain photosynthesis in simple terms.</div>
           <motion.div animate={reduceMotion ? undefined : { y: [0, -3, 0] }} transition={{ repeat: Infinity, duration: 5, ease: 'easeInOut' }}
             className="w-fit max-w-[95%] rounded-2xl rounded-bl-md border border-border bg-muted/50 px-4 py-4 text-sm leading-relaxed">
             Plants use sunlight, water and carbon dioxide to make their own food. This process is called <b>photosynthesis.</b>
@@ -57,9 +57,9 @@ export function Landing({ features }: { features: LandingFeature[] }) {
 
       <section className="mx-auto max-w-6xl px-5 pb-14">
         <motion.h2 {...fade()} className="mb-6 text-center text-2xl font-extrabold tracking-tight sm:text-3xl">Your workspace, <span className="public-accent">your tools</span></motion.h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 min-[360px]:grid-cols-2 lg:grid-cols-3">
           {features.map(({ key, label, description, icon }, i) => { const Icon = iconFor(icon); return (
-            <motion.div key={key} {...fade(i)} whileHover={{ y: -6 }} className="card group p-5 transition-shadow hover:shadow-glow">
+            <motion.div key={key} {...fade(i)} whileHover={{ y: -6 }} className="card group min-w-0 p-4 transition-shadow hover:shadow-glow sm:p-5">
               <div className="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-accent text-accent-foreground transition group-hover:bg-primary group-hover:text-primary-foreground"><Icon className="h-5 w-5" /></div>
               <h3 className="mb-1.5 font-bold">{label}</h3>
               <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>

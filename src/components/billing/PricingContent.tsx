@@ -46,14 +46,14 @@ export async function PricingContent({ cycle: requestedCycle, account }: { cycle
           return <article key={plan.id} className={`card relative flex min-w-0 flex-col rounded-3xl p-5 ${popular ? 'border-2 border-primary shadow-glow' : ''}`}>
             {popular && <span className="badge absolute -top-3 left-1/2 -translate-x-1/2">Popular</span>}
             <div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground"><TierIcon className="h-5 w-5"/></span><h2 className="text-xl font-bold">{plan.name}</h2></div>
-            <p className="mt-2 min-h-10 text-sm text-muted-foreground">{free ? 'Get started with the shared AI credit wallet.' : 'More AI credits and access to Online features for this tier.'}</p>
-            <div className="mt-3 min-h-[6.25rem]">
+            <p className="mt-2 md:min-h-10 text-sm text-muted-foreground">{free ? 'Get started with the shared AI credit wallet.' : 'More AI credits and access to Online features for this tier.'}</p>
+            <div className="mt-3 md:min-h-[6.25rem]">
               <p className="text-4xl font-extrabold tabular-nums tracking-tight">{free ? 'Free' : usd ? formatPrice(usd) : 'Price unavailable'}</p>
               {!free && usd && <p className="mt-1 text-xs text-muted-foreground">{periodLabel(plan.periodDays)}</p>}
               {!free && usd && transactionFeeRate > 0 && <p className="mt-1 text-xs text-muted-foreground">Plus {new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2 }).format(transactionFeeRate)} transaction fee at checkout; taxes may apply.</p>}
               {!free && other && <p className="mt-1 text-sm font-semibold public-accent">or {formatPrice(other)}</p>}
             </div>
-            <div className="mt-4 min-h-[5.5rem] rounded-xl bg-accent/60 px-4 py-3">
+            <div className="mt-4 md:min-h-[5.5rem] rounded-xl bg-accent/60 px-4 py-3">
               {free ? <>
                 <p className="text-xs text-muted-foreground">Signup credits</p>
                 <p className="mt-1 text-lg font-bold tabular-nums">{signupCredits != null ? signupCredits.toLocaleString() : 'Unavailable'}</p>

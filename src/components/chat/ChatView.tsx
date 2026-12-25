@@ -27,6 +27,7 @@ export function ChatView() {
   const routeId = pathname.startsWith('/chat/') ? pathname.split('/')[2] || null : null;
 
   const { user, features, featureOn, refreshConversations, refreshMe } = useApp();
+  const voiceOn = featureOn('voice_input');
   const toast = useToast();
   const { models, selected, toggle, maxParallel, multi: compareAvailable, compareMode, setCompareMode, loading: modelsLoading, error: modelsError, retry: retryModels } = useModels(`${user.id}:${user.plan}:${user.isAdmin}`);
 
@@ -94,6 +95,8 @@ export function ChatView() {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => { if (!voiceOn) setCallActive(false); }, [voiceOn]);
 
   useEffect(() => {
     callActiveRef.current = callActive;
@@ -343,6 +346,7 @@ export function ChatView() {
 
   function toggleVoiceCall() {
     if (callActive) { setCallActive(false); return; }
+    if (!voiceOn) return;
     if (!createSpeechRecognition() || typeof window === 'undefined' || !window.speechSynthesis) {
       toast('Voice call needs browser speech recognition and speech synthesis. Try Chrome over HTTPS.', 'info');
       return;
@@ -406,8 +410,8 @@ export function ChatView() {
             setWorkspaceConversationId(conversationId);
             setWorkspaceOpen(true);
           } : undefined}
-          callActive={callActive} callStatus={callStatus} onToggleCall={toggleVoiceCall}
-          onUnavailable={(f) => toast(f.state === 'active' ? (f.label + ': this chat action is not available yet.') : (f.label + ' is coming soon'), 'info')} />
+          callActive={callActive} callStatus={callStatus} onToggleCall={voiceOn ? toggleVoiceCall : undefined}
+          onUnavailable={(f) => toast(f.state === 'active' ? (f.label + ': this chat action is not available yet.') : (f.state === 'locked_plan' ? f.label + ' requires the ' + f.min_plan + ' plan' : f.label + ' is coming soon'), 'info')} />
         <p className="mt-2 text-center text-[11px] text-muted-foreground">AI can make mistakes. Please double-check important information.</p>
       </div>
 

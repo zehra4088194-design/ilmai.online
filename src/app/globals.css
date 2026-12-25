@@ -245,5 +245,5 @@ html[data-accent-mode='neutral'] { --blob-1: 0 0% 85%; --blob-2: 0 0% 88%; --blo
 /* Public pages use a legible brand accent in both light and dark appearances. */
 .public-site .public-accent { color: #08733e; }
 .dark .public-site .public-accent { color: #86efac; }
-.public-site .btn-primary { background: #08733e; color: #fff; }
-.dark .public-site .btn-primary { background: #86efac; color: #052e16; }
+.public-site .btn-primary, .public-site .public-demo-user { background: #08733e; color: #fff; }
+.dark .public-site .btn-primary, .dark .public-site .public-demo-user { background: #86efac; color: #052e16; }
