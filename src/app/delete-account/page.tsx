@@ -41,7 +41,7 @@ export default async function Page() {
         <div className="space-y-3 border-t border-border pt-4">
           <h3 className="font-semibold">Request by email — no sign-in needed</h3>
           <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-muted-foreground">
-            <li>Open the email request below or write to <strong className="break-all text-foreground">{contact}</strong> from your account's email address, if possible.</li>
+            <li>Open the email request below or write to <strong className="break-all text-foreground">{contact}</strong> from your account&apos;s email address, if possible.</li>
             <li>Use the subject “Ilm AI account deletion request”, include your account email, and ask to delete the account and associated data.</li>
             <li>Send the email. Support will confirm ownership, explain any linked-account or billing implications, and process the request. Never send passwords, verification codes or payment credentials.</li>
           </ol>

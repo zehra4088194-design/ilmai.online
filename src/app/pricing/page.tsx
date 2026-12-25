@@ -3,7 +3,7 @@ import { Logo } from '@/components/ui/Logo';
 import { PricingContent } from '@/components/billing/PricingContent';
 
 export const metadata = { title: 'Pricing | Ilm AI', description: 'Ilm AI plans. One account and one AI credit wallet across ilmai.online and ilmai.study.' };
-export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 export default async function PricingPage({ searchParams }: { searchParams: Promise<{ cycle?: string }> }) {
   const { cycle } = await searchParams;
