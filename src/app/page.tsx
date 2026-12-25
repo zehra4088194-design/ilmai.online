@@ -1,2 +1,10 @@
 import { Landing } from '@/components/landing/Landing';
-export default function Home() { return <Landing />; }
+import { getFeatureFlags } from '@/lib/features';
+import { planFeatures } from '@/lib/public-features';
+
+export const revalidate = 60;
+
+export default async function Home() {
+  const features = planFeatures(await getFeatureFlags(), 'elite').map(({ key, label, description, icon }) => ({ key, label, description, icon }));
+  return <Landing features={features} />;
+}

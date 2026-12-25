@@ -60,10 +60,14 @@ export async function getAuth(): Promise<{ user: User; profile: Profile; isAdmin
   ]);
   if (study.error || wallet.error) throw new HttpError(503, 'Could not load your account. Please try again.', 'profile_unavailable');
   const tier = String(study.data?.subscription_tier ?? 'FREE').toLowerCase();
+  // Null expiry represents a deliberately non-expiring grant (including admins).
+  // A dated grant is valid only until the verified server-side expiry.
+  const expires = study.data?.subscription_expires_at;
+  const entitlementCurrent = expires == null || (Number.isFinite(Date.parse(expires)) && Date.parse(expires) > Date.now());
   const w = (wallet.data ?? null) as { walletBalance?: number; frozen?: boolean } | null;
   profile = {
     ...profile,
-    plan: (tier === 'pro' || tier === 'elite' ? tier : 'free') as Plan,
+    plan: (entitlementCurrent && (tier === 'pro' || tier === 'elite') ? tier : 'free') as Plan,
     role: study.data?.role === 'admin' ? 'admin' : 'user',
     credits_balance: Number(w?.walletBalance ?? 0),
     // a frozen wallet (set when an admin suspends the account) blocks spending too

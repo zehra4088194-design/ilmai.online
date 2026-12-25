@@ -45,7 +45,7 @@ export function stateFor(f: FeatureFlag, plan: Plan, isAdmin: boolean): FeatureS
   if (!f.visible && !f.enabled) return 'hidden';
   if (!f.visible) return 'hidden';
   if (f.coming_soon || !f.enabled) return 'coming_soon';
-  if (RANK[plan] < RANK[f.min_plan]) return 'locked_plan';
+  if (!Object.hasOwn(RANK, plan) || !Object.hasOwn(RANK, f.min_plan) || RANK[plan] < RANK[f.min_plan]) return 'locked_plan';
   return 'active';
 }
 
@@ -61,6 +61,6 @@ export async function requireFeature(key: FeatureKey, plan: Plan, isAdmin: boole
   if (!f) throw new HttpError(404, `Unknown feature: ${key}`);
   if (isAdmin) return f;
   if (!f.enabled || f.coming_soon) throw new HttpError(403, `${f.label} is not available right now`, 'feature_disabled');
-  if (RANK[plan] < RANK[f.min_plan]) throw new HttpError(403, `${f.label} needs the ${f.min_plan} plan`, 'plan_required');
+  if (!Object.hasOwn(RANK, plan) || !Object.hasOwn(RANK, f.min_plan) || RANK[plan] < RANK[f.min_plan]) throw new HttpError(403, `${f.label} needs the ${f.min_plan} plan`, 'plan_required');
   return f;
 }

@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { MobileTopBar } from '@/components/chat/AppShell';
 import { TestStudioTool } from '@/components/tools/TestStudioTool';
@@ -11,6 +12,7 @@ export default async function TestStudioPage() {
   const feature = (await getFeatureFlags()).find((item) => item.key === 'teacher_tests');
   if (!feature) notFound();
   const state = stateFor(feature, profile.plan, isAdmin);
+  if (state === 'hidden') notFound();
   return (
     <>
       <MobileTopBar title="Test Studio" />
@@ -20,6 +22,7 @@ export default async function TestStudioPage() {
             <div className="glass rounded-3xl p-8 text-center">
               <h1 className="text-xl font-bold">{state === 'locked_plan' ? 'Upgrade required' : 'Test Studio is not available yet'}</h1>
               <p className="mt-2 text-sm text-muted-foreground">This feature is currently controlled by the Ilm AI administrator.</p>
+              {state === 'locked_plan' && <Link href="/plans" className="btn-primary mt-5">Compare plans</Link>}
             </div>
           )}
         </div>

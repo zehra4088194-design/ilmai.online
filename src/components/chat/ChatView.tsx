@@ -28,7 +28,7 @@ export function ChatView() {
 
   const { user, features, featureOn, refreshConversations, refreshMe } = useApp();
   const toast = useToast();
-  const { models, selected, toggle, maxParallel, multi: compareAvailable, compareMode, setCompareMode, loading: modelsLoading, error: modelsError, retry: retryModels } = useModels();
+  const { models, selected, toggle, maxParallel, multi: compareAvailable, compareMode, setCompareMode, loading: modelsLoading, error: modelsError, retry: retryModels } = useModels(`${user.id}:${user.plan}:${user.isAdmin}`);
 
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
@@ -52,6 +52,7 @@ export function ChatView() {
   const groups = useMemo(() => groupMessages(messages), [messages]);
 
   const convRef = useRef<string | null>(null);
+  const historyRequest = useRef(0);
   const aborts = useRef<AbortController[]>([]);
   const sugToken = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
@@ -67,17 +68,20 @@ export function ChatView() {
     if (routeId === convRef.current) return;
     aborts.current.forEach((a) => a.abort());
     convRef.current = routeId;
+    const requestId = ++historyRequest.current;
     sugToken.current++;
     setBusy(false); setAttachments([]); setUploading(false); setSuggestions([]); setSugLoading(false); setSummaryLoadingTurn(null);
-    if (!routeId) { setMessages([]); return; }
+    if (!routeId) { setMessages([]); setLoadingChat(false); return; }
+    setMessages([]);
     setLoadingChat(true);
     api<{ conversation: { mode: string | null }; messages: ServerMsg[] }>('/api/conversations/' + routeId, 'GET')
       .then((j) => {
+        if (historyRequest.current !== requestId || convRef.current !== routeId) return;
         setMessages(j.messages.map((m) => ({ id: m.id, role: m.role, content: m.content, model: m.model, attachments: m.attachments ?? [], meta: m.meta })));
         stick.current = true;
       })
-      .catch(() => toast('Could not load this chat', 'err'))
-      .finally(() => setLoadingChat(false));
+      .catch(() => { if (historyRequest.current === requestId && convRef.current === routeId) toast('Could not load this chat', 'err'); })
+      .finally(() => { if (historyRequest.current === requestId && convRef.current === routeId) setLoadingChat(false); });
   }, [routeId, toast]);
 
   useEffect(() => { if (stick.current) endRef.current?.scrollIntoView({ block: 'end' }); }, [messages, suggestions]);

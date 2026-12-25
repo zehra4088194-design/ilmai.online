@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Lock, Hourglass } from 'lucide-react';
 import { requireUserPage } from '@/lib/auth';
@@ -35,6 +36,7 @@ export default async function ToolPage({ params }: { params: Promise<{ key: stri
               {state === 'locked_plan' ? <Lock className="mx-auto mb-3 h-9 w-9 text-primary" /> : <Hourglass className="mx-auto mb-3 h-9 w-9 text-primary" />}
               <h2 className="text-xl font-bold">{state === 'locked_plan' ? `Available on the ${f.min_plan} plan` : 'Coming soon'}</h2>
               <p className="mt-1 text-muted-foreground">{state === 'locked_plan' ? 'Upgrade your plan to unlock this tool.' : 'We are polishing this feature. It will appear here very soon.'}</p>
+              {state === 'locked_plan' && <Link href="/plans" className="btn-primary mt-5">Compare plans</Link>}
             </div>
           ) : key === 'image_generation' ? <ImageTool />
             : key === 'presentations' ? <PresentationTool />

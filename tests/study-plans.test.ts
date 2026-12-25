@@ -15,22 +15,22 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(
 
 describe('study plan feed', () => {
   it('uses the configured study endpoint and returns validated prices and the centrally configured fee', async () => {
-    fetchMock.mockResolvedValue(Response.json({ plans: [plan], transactionFeeRate: 0.05 }));
+    fetchMock.mockResolvedValue(Response.json({ plans: [plan], signupCredits: 731, dailyFreeCreditTarget: 123, transactionFeeRate: 0.05 }));
     const { getStudyPlans } = await import('@/lib/study-plans');
     const result = await getStudyPlans();
-    expect(result).toMatchObject({ status: 'live', transactionFeeRate: 0.05, plans: [plan] });
+    expect(result).toMatchObject({ status: 'live', transactionFeeRate: 0.05, plans: [plan], signupCredits: 731, dailyFreeCreditTarget: 123 });
     expect(fetchMock).toHaveBeenCalledWith('https://study.example.test/api/public/plans?audience=online',
       expect.objectContaining({ next: { revalidate: 60 }, signal: expect.any(AbortSignal) }));
   });
 
   it('keeps the last valid response on upstream failure and expires the stale copy after a day', async () => {
     vi.useFakeTimers();
-    fetchMock.mockResolvedValueOnce(Response.json({ plans: [plan], transactionFeeRate: 0.05 })).mockRejectedValue(new Error('offline'));
+    fetchMock.mockResolvedValueOnce(Response.json({ plans: [plan], signupCredits: 731, dailyFreeCreditTarget: 123, transactionFeeRate: 0.05 })).mockRejectedValue(new Error('offline'));
     const { getStudyPlans } = await import('@/lib/study-plans');
     await getStudyPlans();
-    expect(await getStudyPlans()).toMatchObject({ status: 'stale', plans: [plan], transactionFeeRate: 0.05 });
+    expect(await getStudyPlans()).toMatchObject({ status: 'stale', plans: [plan], signupCredits: 731, dailyFreeCreditTarget: 123, transactionFeeRate: 0.05 });
     vi.setSystemTime(Date.now() + 86400001);
-    expect(await getStudyPlans()).toEqual({ status: 'unavailable', plans: [], transactionFeeRate: 0 });
+    expect(await getStudyPlans()).toEqual({ status: 'unavailable', plans: [], signupCredits: null, dailyFreeCreditTarget: null, transactionFeeRate: 0 });
   });
 
   it.each([
@@ -40,7 +40,13 @@ describe('study plan feed', () => {
   ])('rejects malformed pricing payloads without crashing the page', async (invalid) => {
     fetchMock.mockResolvedValue(Response.json({ plans: [invalid] }));
     const { getStudyPlans } = await import('@/lib/study-plans');
-    expect(await getStudyPlans()).toEqual({ status: 'unavailable', plans: [], transactionFeeRate: 0 });
+    expect(await getStudyPlans()).toEqual({ status: 'unavailable', plans: [], signupCredits: null, dailyFreeCreditTarget: null, transactionFeeRate: 0 });
+  });
+
+  it.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1])('rejects invalid signup grant %s without inventing a credit value', async (signupCredits) => {
+    fetchMock.mockResolvedValue(Response.json({ plans: [plan], signupCredits }));
+    const { getStudyPlans } = await import('@/lib/study-plans');
+    expect(await getStudyPlans()).toMatchObject({ status: 'unavailable', signupCredits: null });
   });
 
   it('aborts a response body that stalls after its headers arrive', async () => {
@@ -51,7 +57,7 @@ describe('study plan feed', () => {
     const { getStudyPlans } = await import('@/lib/study-plans');
     const pending = getStudyPlans();
     await vi.advanceTimersByTimeAsync(4000);
-    expect(await pending).toEqual({ status: 'unavailable', plans: [], transactionFeeRate: 0 });
+    expect(await pending).toEqual({ status: 'unavailable', plans: [], signupCredits: null, dailyFreeCreditTarget: null, transactionFeeRate: 0 });
   });
 
   it('trusts only the study checkout path and the matching plan id', async () => {

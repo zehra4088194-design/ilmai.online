@@ -18,14 +18,15 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 
-export function Logo({ href = '/', className }: { href?: string; className?: string }) {
+export function Logo({ href = '/', className, showName = false }: { href?: string; className?: string; showName?: boolean }) {
   return (
     <Link
       href={href}
       aria-label="Ilm AI home"
-      className={cn('inline-flex shrink-0 items-center justify-center', className)}
+      className={cn('inline-flex shrink-0 items-center justify-center gap-2', className)}
     >
-      <LogoMark className="h-9 w-9" />
+      <LogoMark className="h-10 w-10" />
+      {showName && <span className="text-lg font-extrabold tracking-tight">ilm<span className="public-accent">AI</span></span>}
     </Link>
   );
 }

@@ -241,3 +241,9 @@ html[data-accent-mode='neutral'] { --blob-1: 0 0% 85%; --blob-2: 0 0% 88%; --blo
 .ld-pulse { animation: ld-pulse 1.6s ease-out infinite; }
 .ld-bob { animation: ld-bob .9s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .ld-spin, .ld-orbit, .ld-twinkle, .ld-wave, .ld-pulse, .ld-bob { animation-duration: 3s; } }
+
+/* Public pages use a legible brand accent in both light and dark appearances. */
+.public-site .public-accent { color: #08733e; }
+.dark .public-site .public-accent { color: #86efac; }
+.public-site .btn-primary { background: #08733e; color: #fff; }
+.dark .public-site .btn-primary { background: #86efac; color: #052e16; }
