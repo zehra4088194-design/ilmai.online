@@ -83,6 +83,18 @@ describe('pricing page states', () => {
     expect(html).not.toContain('>Free<');
   });
 
+  it('uses the authenticated Online checkout button when the bridge is configured', async () => {
+    vi.stubEnv('ONLINE_CHECKOUT_BRIDGE_SECRET', 'a'.repeat(64));
+    try {
+      mocks.getStudyPlans.mockResolvedValue({ status: 'live', plans: [pro], transactionFeeRate: 0 });
+      const html = renderToStaticMarkup(await PricingContent({ account: { tier: 'free', availableCredits: 50 } }));
+      expect(html).toContain('Choose Pro');
+      expect(html).toContain('type="button"');
+      expect(html).toContain('using your verified Online account');
+      expect(html).not.toContain('href="https://study.example.test/checkout?plan=student-pro-monthly"');
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('keeps paid accounts inside membership management without another purchase action', async () => {
     mocks.getStudyPlans.mockResolvedValue({ status: 'live', plans: [pro], transactionFeeRate: 0 });
     const html = renderToStaticMarkup(await PricingContent({ account: { tier: 'pro', availableCredits: 347 } }));
