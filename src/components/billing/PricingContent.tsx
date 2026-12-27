@@ -4,6 +4,8 @@ import { env } from '@/lib/env';
 import { checkoutHref, formatPrice, getStudyPlans, type StudyPlan } from '@/lib/study-plans';
 import { getFeatureFlags } from '@/lib/features';
 import { planFeatures } from '@/lib/public-features';
+import { onlineBridgeEnabled } from '@/lib/online-checkout';
+import { OnlineCheckoutButton } from './OnlineCheckoutButton';
 
 const periodLabel = (days: number) => (days >= 365 ? 'per year' : days === 30 ? 'per month' : `per ${days} days`);
 
@@ -15,6 +17,7 @@ export async function PricingContent({ cycle: requestedCycle, account }: { cycle
     .filter((p) => p.tier === 'FREE' || p.cycle === cycle || p.cycle === 'one_time' || p.cycle === 'none')
     .sort((a, b) => a.sortOrder - b.sortOrder);
   const hasAnnual = plans.some((p) => p.cycle === 'annual');
+  const secureOnlineCheckout = Boolean(account && onlineBridgeEnabled());
 
   return (
     <section className="mx-auto max-w-6xl px-4 pb-10 pt-5 sm:px-5 sm:pt-8">
@@ -67,6 +70,7 @@ export async function PricingContent({ cycle: requestedCycle, account }: { cycle
             {free
               ? account ? <span className="btn-outline w-full justify-center">{account.tier === 'free' ? 'Current tier' : 'Free tier'}</span> : <Link href="/signup" className="btn-outline w-full justify-center">Start for free<ArrowRight className="h-4 w-4" /></Link>
               : account && account.tier !== 'free' ? <a href={`${env.studyAppUrl}/subscription`} className="btn-outline w-full justify-center">Manage membership<ArrowRight className="h-4 w-4" /></a>
+                : status === 'live' && usd && secureOnlineCheckout ? <OnlineCheckoutButton planId={plan.id} label={`Choose ${plan.name}`} className={`${popular ? 'btn-primary' : 'btn-outline'} w-full justify-center`} fallbackHref={checkoutHref(plan)} />
                 : status === 'live' && usd ? <a href={checkoutHref(plan)} className={`${popular ? 'btn-primary' : 'btn-outline'} w-full justify-center`}>Choose {plan.name}<ArrowRight className="h-4 w-4" /></a>
                 : <a href={`${env.studyAppUrl}/subscription`} className="btn-outline w-full justify-center">{status === 'stale' ? 'Check current availability' : 'Check availability'}<ArrowRight className="h-4 w-4" /></a>}
             </div>
@@ -82,7 +86,7 @@ export async function PricingContent({ cycle: requestedCycle, account }: { cycle
       <div className="mx-auto mt-6 max-w-4xl rounded-2xl border border-border p-4 text-center">
         <ShieldCheck className="mx-auto mb-2 h-5 w-5 text-primary" />
         <h2 className="font-bold">Secure payment and transparent credits</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Checkout opens on ilmai.study (you sign in with the same account). Plan credits are spent before wallet credits, and unused plan credits expire at the end of the period.</p>
+        <p className="mt-1 text-sm text-muted-foreground">{secureOnlineCheckout ? 'Checkout opens securely on ilmai.study using your verified Online account, then returns here.' : 'Checkout opens on ilmai.study (you may need to sign in with the same account).'} Plan credits are spent before wallet credits, and unused plan credits expire at the end of the period.</p>
         <p className="mt-2 text-xs text-muted-foreground">Credits are usage units, not cash or a fixed count of model tokens. Actual usage depends on the selected model and feature.</p>
       </div>
     </section>
