@@ -5,6 +5,7 @@ import { KeyRound, Loader2, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { authAppOrigin, authCallbackPath } from '@/lib/auth-redirect';
+import { finishCaptchaAttempt } from '@/lib/captcha-attempt';
 import { TurnstileCaptcha, isTurnstileEnabled } from '@/components/TurnstileCaptcha';
 
 export function AccountSecurity({ accountId, email }: { accountId: string; email: string | null }) {
@@ -21,6 +22,8 @@ export function AccountSecurity({ accountId, email }: { accountId: string; email
     if (inFlight.current || sent || !email || (isTurnstileEnabled && !captchaToken)) return;
     inFlight.current = true;
     setBusy(true); setError(null);
+    let captchaSent = false;
+    let succeeded = false;
     try {
       const auth = createClient().auth;
       const { data, error } = await auth.getUser();
@@ -28,11 +31,13 @@ export function AccountSecurity({ accountId, email }: { accountId: string; email
           data.user.email?.toLowerCase() !== email.toLowerCase()) {
         throw new Error('Please sign in again with your verified account.');
       }
+      captchaSent = isTurnstileEnabled;
       const result = await auth.resetPasswordForEmail(data.user.email, {
         redirectTo: `${authAppOrigin(location.origin)}${authCallbackPath('/reset-password')}`,
         ...(isTurnstileEnabled ? { captchaToken } : {}),
       });
       if (result.error) throw new Error('Unable to send a password change email. Please try again later.');
+      succeeded = true;
       setSent(true);
       setOpen(false);
     } catch (error) {
@@ -40,8 +45,11 @@ export function AccountSecurity({ accountId, email }: { accountId: string; email
     } finally {
       inFlight.current = false;
       setBusy(false);
-      setCaptchaToken('');
-      setResetNonce((value) => value + 1);
+      finishCaptchaAttempt({
+        sent: captchaSent, succeeded,
+        clear: () => setCaptchaToken(''),
+        reset: () => setResetNonce((value) => value + 1),
+      });
     }
   }
 

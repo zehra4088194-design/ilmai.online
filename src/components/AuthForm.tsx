@@ -9,6 +9,7 @@ import { Loader2, Mail, Lock, User } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Logo } from '@/components/ui/Logo';
 import { isTurnstileEnabled, TurnstileCaptcha } from '@/components/TurnstileCaptcha';
+import { finishCaptchaAttempt } from '@/lib/captcha-attempt';
 import { SignupConfirmation } from '@/components/SignupConfirmation';
 
 export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'signup'; signupsEnabled?: boolean }) {
@@ -36,6 +37,9 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
     }
     inFlight.current = true;
     setBusy('email'); setErr(null);
+    let captchaSent = false;
+    let succeeded = false;
+    let navigating = false;
     try {
       const parsedEmail = z.string().trim().email('Enter a valid email address.').parse(email);
       const supabase = createClient();
@@ -43,6 +47,7 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
         const fullName = z.string().trim().min(1, 'Enter your name.').max(100, 'Use 100 characters or fewer for your name.')
           .regex(/[\p{L}\p{N}]/u, 'Enter your name.').parse(name);
         z.string().min(8, 'Use at least 8 characters for your password.').parse(password);
+        captchaSent = isTurnstileEnabled;
         const { data, error } = await supabase.auth.signUp({
           email: parsedEmail, password,
           options: {
@@ -53,11 +58,13 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
         });
         if (error) throw error;
         if (!data.session) {
+          succeeded = true;
           setPassword('');
           setPendingEmail(parsedEmail);
           return;
         }
       } else {
+        captchaSent = isTurnstileEnabled;
         const { error } = await supabase.auth.signInWithPassword({
           email: parsedEmail,
           password,
@@ -67,15 +74,20 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
       }
       router.replace(next);
       router.refresh();
+      succeeded = true;
+      navigating = true;
     } catch (e) {
       setErr(e instanceof z.ZodError ? e.issues[0].message : e instanceof Error ? e.message : 'Unable to sign in. Please try again.');
     } finally {
-      inFlight.current = false;
-      setBusy(null);
-      if (isTurnstileEnabled) {
-        setCaptchaToken('');
-        setCaptchaResetNonce((value) => value + 1);
+      if (!navigating) {
+        inFlight.current = false;
+        setBusy(null);
       }
+      finishCaptchaAttempt({
+        sent: captchaSent, succeeded,
+        clear: () => setCaptchaToken(''),
+        reset: () => setCaptchaResetNonce((value) => value + 1),
+      });
     }
   }
 
@@ -87,8 +99,11 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
     }
     inFlight.current = true;
     setBusy('google'); setErr(null);
+    let captchaSent = false;
+    let succeeded = false;
     try {
       if (isTurnstileEnabled) {
+        captchaSent = true;
         const response = await fetch('/api/auth/turnstile/verify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -106,15 +121,19 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
       if (error) throw error;
       if (!data.url) throw new Error('Google sign-in is unavailable. Please try again.');
       window.location.assign(data.url);
+      succeeded = true;
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Google sign-in failed. Please try again.');
     } finally {
-      inFlight.current = false;
-      setBusy(null);
-      if (isTurnstileEnabled) {
-        setCaptchaToken('');
-        setCaptchaResetNonce((value) => value + 1);
+      if (!succeeded) {
+        inFlight.current = false;
+        setBusy(null);
       }
+      finishCaptchaAttempt({
+        sent: captchaSent, succeeded,
+        clear: () => setCaptchaToken(''),
+        reset: () => setCaptchaResetNonce((value) => value + 1),
+      });
     }
   }
 
