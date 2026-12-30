@@ -17,7 +17,7 @@ type MediaAdminModel = {
   enabled: boolean;
   isDefault: boolean;
 };
-type CatalogResponse = { image: MediaAdminModel[]; video: MediaAdminModel[]; refreshedAt: string };
+type CatalogResponse = { image: MediaAdminModel[]; video: MediaAdminModel[]; refreshedAt: string; providers?:Record<MediaMode,string> };
 
 export function MediaModelsAdmin() {
   const [mode, setMode] = useState<MediaMode>('image');
@@ -37,7 +37,7 @@ export function MediaModelsAdmin() {
       const data = await api<CatalogResponse>('/api/admin/media-models' + (force ? '?refresh=1' : ''), 'GET');
       setCatalog(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load Picsart models');
+      setError(e instanceof Error ? e.message : 'Could not load media models');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -103,9 +103,9 @@ export function MediaModelsAdmin() {
     <section className="mt-8 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-xl font-extrabold">Picsart image &amp; video models</h2>
+          <h2 className="text-xl font-extrabold">Image &amp; video models</h2>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Live catalogue from Picsart. New non-deprecated models appear after refresh; enable or disable each model and choose a default separately for image and video generation.
+            Media catalogue: verified pricing is required for OpenRouter models. Enable or disable models and choose defaults separately.
           </p>
         </div>
         <button className="btn-outline" onClick={() => load(true)} disabled={loading || refreshing}>
@@ -130,12 +130,12 @@ export function MediaModelsAdmin() {
           <input className="input !pl-9" placeholder="Search by model, provider or ID…" value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
 
-        {loading && <div className="py-8 text-center text-sm text-muted-foreground">Loading Picsart model catalogue…</div>}
+        {loading && <div className="py-8 text-center text-sm text-muted-foreground">Loading media model catalogue…</div>}
         {error && (
           <div className="rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm">
-            <p className="font-semibold">Picsart catalogue unavailable</p>
+            <p className="font-semibold">Media catalogue unavailable</p>
             <p className="mt-1 text-muted-foreground">{error}</p>
-            <p className="mt-2 text-muted-foreground">Set the <code>PICSART_API_KEY</code> secret on the <code>ilmai-ai-router</code> Cloudflare Worker, then refresh this catalogue.</p>
+            <p className="mt-2 text-muted-foreground">Check the configured provider and the signed AI Router Worker, then refresh this catalogue.</p>
             <button className="btn-outline mt-3" onClick={() => load(true)} disabled={refreshing}>Try again</button>
           </div>
         )}
@@ -183,7 +183,7 @@ export function MediaModelsAdmin() {
                 </tbody>
               </table>
             </div>
-            <p className="text-xs text-muted-foreground">Disabled models stay in this list so you can re-enable them. Newly released models appear automatically after refreshing the catalogue. Custom IDs not supplied by Picsart cannot be made callable here.</p>
+            <p className="text-xs text-muted-foreground">Disabled models stay in this list so you can re-enable them. Reviewed models appear after refreshing the catalogue. OpenRouter models with unknown billing units are not offered.</p>
           </>
         )}
       </div>

@@ -321,6 +321,7 @@ export async function transferPicsartAsset(
   sourceUrl: string,
   maxBytes: number,
   kind: 'image' | 'video',
+  provider: 'picsart' | 'openrouter' = 'picsart',
 ): Promise<{ storageKey: string; mime: string; sizeBytes: number }> {
   const formats = kind === 'image'
     ? [{ mime: 'image/png', ext: 'png' }, { mime: 'image/jpeg', ext: 'jpg' }, { mime: 'image/webp', ext: 'webp' }, { mime: 'image/avif', ext: 'avif' }]
@@ -338,7 +339,7 @@ export async function transferPicsartAsset(
   try {
     response = await aiRouterFetch({
       userId,
-      path: '/media/picsart-transfer',
+      path: provider === 'openrouter' ? '/media/openrouter-transfer' : '/media/picsart-transfer',
       body: { sourceUrl, kind, maxBytes, targets },
       signal: AbortSignal.timeout(kind === 'video' ? 240_000 : 90_000),
     });

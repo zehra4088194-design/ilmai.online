@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { handle, HttpError, json } from '@/lib/http';
 import { requireUserApi } from '@/lib/auth';
 import { adminClient } from '@/lib/supabase/admin';
+import { reconcileOpenRouterVideo } from '@/lib/openrouter-video-reconcile';
 import { deleteObject } from '@/lib/storage/b2';
 import { signedDownloadUrl } from '@/lib/storage/b2';
 import {
@@ -62,6 +63,8 @@ export const GET = handle(async (_req: NextRequest, { params }: Ctx) => {
     .eq('id',id).eq('user_id',profile.id).maybeSingle();
   if (error) throw error;
   if (!job) throw new HttpError(404,'Video job not found');
+  if ((job.config as Record<string,unknown>)?.provider==='openrouter')
+    return json({job:await shapeJob(await reconcileOpenRouterVideo(job))},{headers:{'Cache-Control':'private, no-store'}});
   if (TERMINAL.has(job.status) || String(job.provider_job_id).startsWith('pending:'))
     return json({job:await shapeJob(job)},{headers:{'Cache-Control':'private, no-store'}});
 

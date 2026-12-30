@@ -11,7 +11,7 @@ import type { Attachment } from '@/lib/attachment-validation';
 type VideoModel = {
   id:string;name:string;description:string;
   supportedAspectRatios:string[];supportedDurations:number[];supportedResolutions:string[];
-  supportedFrameImages:string[];generateAudio:boolean;price:number|null;
+  supportedFrameImages:string[];generateAudio:boolean;price:number|null;reservationByOptions?:Record<string,number>;
 };
 type VideoTemplate = {id:string;title:string;templatePrompt:string;altText:string;url:string};
 type VideoJob = {
@@ -41,6 +41,10 @@ export function VideoTool() {
   const [maxDuration,setMaxDuration] = useState(30);
 
   const selected = useMemo(() => models.find((model)=>model.id===modelId) ?? null,[models,modelId]);
+  const requiresQuote=models.some(m=>!!m.reservationByOptions);
+  const optionKey=[duration,resolution,generateAudio].join('|');
+  const availableQuotes=(modelId==='auto'?models.filter(m=>m.supportedAspectRatios.includes(aspectRatio)):[selected]).flatMap(m=>m?.reservationByOptions?.[optionKey]===undefined?[]:[m.reservationByOptions[optionKey]]);
+  const reservation=requiresQuote?(availableQuotes.length?Math.min(...availableQuotes):undefined):(creditsPerSecond>0?creditsPerSecond*duration:undefined);
   const choices = useMemo(() => modelId==='auto'
     ? {
         durations:[...new Set(models.flatMap((model)=>model.supportedDurations))].sort((a,b)=>a-b).filter((n)=>n<=maxDuration),
@@ -119,11 +123,12 @@ export function VideoTool() {
   },[jobs,pollJob]);
 
   async function generate() {
-    if(busy||uploading||prompt.trim().length<3) return;
+    if(busy||uploading||prompt.trim().length<3||reservation===undefined) return;
     setBusy(true);setError('');
     try {
       const result=await api<{job:VideoJob}>('/api/generate/video','POST',{
         requestId:crypto.randomUUID(),
+        maxCredits:requiresQuote?reservation:undefined,
         prompt:prompt.trim(),
         model:modelId,
         duration,
@@ -179,8 +184,8 @@ export function VideoTool() {
         </div>
         {choices.audio&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={generateAudio} onChange={(e)=>setGenerateAudio(e.target.checked)}/>Generate audio where supported</label>}
         {choices.frame&&<div className="space-y-2"><p className="text-sm font-semibold">First-frame image (optional)</p><AttachmentPicker value={frame} onChange={(items)=>setFrame(items.slice(0,1))} disabled={busy} onUploadingChange={setUploading}/><p className="text-xs text-muted-foreground">Only compatible models can use this image as the exact opening frame.</p></div>}
-        <p className="text-xs text-muted-foreground">{creditsPerSecond>0?'Estimated credit reservation: '+(creditsPerSecond*duration)+' credits ('+creditsPerSecond+' per second). Failed jobs release their reservation.':'Video credit pricing is not configured by the administrator yet.'}</p>
-        <button className="btn-primary" disabled={busy||uploading||!models.length||prompt.trim().length<3||!choices.durations.length||creditsPerSecond<=0} onClick={generate}>
+        <p className="text-xs text-muted-foreground">{reservation!==undefined?'Reserve up to '+reservation+' credits. Actual verified usage settles the debit.':'No verified credit quote for these options.'}</p>
+        <button className="btn-primary" disabled={busy||uploading||!models.length||prompt.trim().length<3||!choices.durations.length||reservation===undefined} onClick={generate}>
           {busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{busy?'Submitting…':'Generate video'}
         </button>
       </section>

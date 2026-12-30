@@ -9,7 +9,7 @@ import { AttachmentPicker } from '@/components/AttachmentPicker';
 import type { Attachment } from '@/lib/attachment-validation';
 
 type ParameterCatalog = string[];
-type ImageModel = { id: string; name: string; description: string; parameters: ParameterCatalog; inputModalities: string[]; parameterOptions?: { aspect_ratio?: string[]; resolution?: string[]; quality?: string[]; output_format?: string[]; n?: string[] }; parameterRanges?: { n?: { min: number; max: number; step: number } | null } };
+type ImageModel = { reservationByOptions?:Record<string,number>; id: string; name: string; description: string; parameters: ParameterCatalog; inputModalities: string[]; parameterOptions?: { aspect_ratio?: string[]; resolution?: string[]; quality?: string[]; output_format?: string[]; n?: string[] }; parameterRanges?: { n?: { min: number; max: number; step: number } | null } };
 type GeneratedAsset = { id: string; kind: string; mime: string; sizeBytes: number; createdAt: string; url: string };
 type Template = { id: string; label: string; description: string; prompt: string };
 
@@ -47,6 +47,8 @@ export function ImageTool() {
   const [error, setError] = useState('');
 
   const selectedModel = useMemo(() => models.find((model) => model.id === modelId) ?? null, [models, modelId]);
+  const selectedReservation=selectedModel?.reservationByOptions?.[[(resolution||selectedModel?.parameterOptions?.resolution?.[0]||'default'),referenceImages.length].join('|')];
+  const requiresQuote=!!selectedModel?.reservationByOptions;
   const supports = (key: string) => key === 'imageUrls'
     ? !!selectedModel?.inputModalities.includes('image')
     : !!selectedModel?.parameters.includes(key);
@@ -95,7 +97,7 @@ export function ImageTool() {
   }
 
   async function generate() {
-    if (busy || uploading || prompt.trim().length < 3 || !modelId) return;
+    if (busy || uploading || prompt.trim().length < 3 || !modelId || (requiresQuote&&selectedReservation===undefined)) return;
     setBusy(true); setAction('Generating image'); setError('');
     try {
       const nativeNegativePrompt = supports('negative_prompt');
@@ -104,6 +106,7 @@ export function ImageTool() {
         : prompt.trim();
       const data = await api<{ assets: GeneratedAsset[]; creditsCharged: number }>('/api/generate/image', 'POST', {
         requestId: crypto.randomUUID(),
+        maxCredits:selectedReservation,
         prompt: finalPrompt,
         negativePrompt: nativeNegativePrompt ? negativePrompt.trim() || undefined : undefined,
         model: modelId,
@@ -182,7 +185,8 @@ export function ImageTool() {
           </label>}
         </div>
         {selectedModel && <p className="text-xs text-muted-foreground">{selectedModel.description || selectedModel.id} · {selectedModel.parameters.length} reported options detected from the live model catalog.</p>}
-        <button className="btn-primary w-full !py-3 sm:w-auto" disabled={busy || uploading || loadingModels || !modelId || prompt.trim().length < 3} onClick={generate}>
+        {requiresQuote&&<p className="text-xs text-muted-foreground">{selectedReservation===undefined?'Price unavailable for these options.':'Reserve up to '+selectedReservation+' credits; actual verified usage settles the debit.'}</p>}
+        <button className="btn-primary w-full !py-3 sm:w-auto" disabled={busy || uploading || loadingModels || !modelId || prompt.trim().length < 3 || (requiresQuote&&selectedReservation===undefined)} onClick={generate}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} {busy ? action || 'Working…' : 'Generate image'}
         </button>
       </section>

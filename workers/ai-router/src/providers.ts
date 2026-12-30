@@ -92,3 +92,21 @@ export async function fetchOpenRouter(env: Env, path: string, init: RequestInit 
     headers: { Authorization: 'Bearer ' + env.OPENROUTER_API_KEY, 'HTTP-Referer': 'https://ilmai.online', 'X-Title': 'Ilm AI', ...(init.headers ?? {}) },
   });
 }
+
+/** A dedicated hard-capped key prevents generation spend from consuming the
+ * unrestricted chat key. No fallback, even if the media key is missing. */
+export async function fetchOpenRouterMedia(env: Env,path:string,init:RequestInit={}) {
+  if(!env.OPENROUTER_MEDIA_API_KEY || env.OPENROUTER_MEDIA_API_KEY===env.OPENROUTER_API_KEY)
+    return Response.json({error:'Dedicated OpenRouter media key is not configured'},{status:503});
+  const mediaEnv={...env,OPENROUTER_API_KEY:env.OPENROUTER_MEDIA_API_KEY};
+  if(init.method==='POST'){
+    const cap=Number(env.OPENROUTER_MEDIA_KEY_CAP_USD);
+    if(!Number.isFinite(cap)||cap<=0||cap>100)return Response.json({error:'Approved media spend ceiling is not configured'},{status:503});
+    const response=await fetchOpenRouter(mediaEnv,'/key',{method:'GET',redirect:'error',signal:init.signal}).catch(()=>null);
+    const body=response?.ok?await response.json().catch(()=>null) as {data?:{limit?:unknown;limit_remaining?:unknown;limit_reset?:unknown}}|null:null;
+    const data=body?.data;
+    if(!data||typeof data.limit!=='number'||data.limit<=0||data.limit>cap||typeof data.limit_remaining!=='number'||data.limit_remaining<=0||data.limit_reset!=='daily')
+      return Response.json({error:'Media key needs an approved daily spending limit'},{status:403});
+  }
+  return fetchOpenRouter(mediaEnv,path,init);
+}

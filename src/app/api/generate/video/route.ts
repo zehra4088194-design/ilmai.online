@@ -8,6 +8,8 @@ import { adminClient } from '@/lib/supabase/admin';
 import { picsartSubmitModel, buildPicsartParams } from '@/lib/picsart-models';
 import { getVideoModels } from '@/lib/video-models';
 import { signedDownloadUrl } from '@/lib/storage/b2';
+import { isOpenRouterMedia } from '@/lib/openrouter-media';
+import { submitOpenRouterVideo } from '@/lib/openrouter-video-job';
 import { validateAttachments } from '@/lib/attachments';
 
 export const runtime = 'nodejs';
@@ -16,6 +18,7 @@ export const maxDuration = 60;
 
 const Body = z.object({
   requestId: z.string().uuid(),
+  maxCredits: z.number().int().min(0).max(100000000).optional(),
   prompt: z.string().trim().min(3).max(6000),
   model: z.string().trim().min(1).max(200).optional(),
   duration: z.number().int().min(1).max(120).optional(),
@@ -53,6 +56,7 @@ export const POST = handle(async (req: NextRequest) => {
   const feature = await requireFeature('video_generation', profile.plan, isAdmin);
   const body = Body.parse(await req.json());
   const config = feature.config ?? {};
+  if (isOpenRouterMedia(config)) return submitOpenRouterVideo(profile.id,isAdmin,config,body);
   const creditsPerSecond = Number(config.credits_per_second ?? 0);
   if (!Number.isSafeInteger(creditsPerSecond) || creditsPerSecond <= 0)
     throw new HttpError(503, 'Video credit pricing has not been configured by the administrator', 'video_pricing_unconfigured');

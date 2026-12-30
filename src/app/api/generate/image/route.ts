@@ -7,6 +7,8 @@ import { requireFeature } from '@/lib/features';
 import { adminClient } from '@/lib/supabase/admin';
 import { signedDownloadUrl, deleteObject } from '@/lib/storage/b2';
 import { getImageModel, supports, enumValues } from '@/lib/image-models';
+import { generateOpenRouterImage } from '@/lib/openrouter-image-generation';
+import { isOpenRouterMedia } from '@/lib/openrouter-media';
 import { validateAttachments } from '@/lib/attachments';
 import {
   buildPicsartParams,
@@ -24,6 +26,7 @@ export const maxDuration = 300;
 
 const Body = z.object({
   requestId: z.string().uuid(),
+  maxCredits: z.number().int().min(0).max(100000000).optional(),
   prompt: z.string().trim().min(3).max(6000),
   negativePrompt: z.string().trim().max(1200).optional(),
   model: z.string().trim().min(3).max(200).optional(),
@@ -76,6 +79,7 @@ export const POST = handle(async (req: NextRequest) => {
   const feature = await requireFeature('image_generation', profile.plan, isAdmin);
   const body = Body.parse(await req.json());
   const config = feature.config ?? {};
+  if (isOpenRouterMedia(config)) return generateOpenRouterImage(profile.id,isAdmin,config,body);
   const disabled = Array.isArray(config.disabled_models) ? config.disabled_models.filter((id): id is string => typeof id === 'string') : [];
   const legacyAllowed = Array.isArray(config.allowed_models) ? config.allowed_models.filter((id): id is string => typeof id === 'string') : [];
   const modelId = body.model ?? (typeof config.default_model === 'string' ? config.default_model : undefined);
