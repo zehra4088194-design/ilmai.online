@@ -93,9 +93,10 @@ export async function fetchOpenRouter(env: Env, path: string, init: RequestInit 
   });
 }
 
-/** A dedicated hard-capped key prevents generation spend from consuming the
- * unrestricted chat key. No fallback, even if the media key is missing. */
-export async function fetchOpenRouterMedia(env: Env,path:string,init:RequestInit={}) {
+/** A dedicated daily-limited key and shared conservative admission budget.
+ * Provider invoices may exceed a quote; this is not a hard invoice ceiling.
+ * Never fall back to the chat key. */
+export async function fetchOpenRouterMedia(env: Env,path:string,init:RequestInit={},quotedMicros?:number) {
   if(!env.OPENROUTER_MEDIA_API_KEY || env.OPENROUTER_MEDIA_API_KEY===env.OPENROUTER_API_KEY)
     return Response.json({error:'Dedicated OpenRouter media key is not configured'},{status:503});
   const mediaEnv={...env,OPENROUTER_API_KEY:env.OPENROUTER_MEDIA_API_KEY};
@@ -105,8 +106,24 @@ export async function fetchOpenRouterMedia(env: Env,path:string,init:RequestInit
     const response=await fetchOpenRouter(mediaEnv,'/key',{method:'GET',redirect:'error',signal:init.signal}).catch(()=>null);
     const body=response?.ok?await response.json().catch(()=>null) as {data?:{limit?:unknown;limit_remaining?:unknown;limit_reset?:unknown}}|null:null;
     const data=body?.data;
-    if(!data||typeof data.limit!=='number'||data.limit<=0||data.limit>cap||typeof data.limit_remaining!=='number'||data.limit_remaining<=0||data.limit_reset!=='daily')
+    if(!data||typeof data.limit!=='number'||!Number.isFinite(data.limit)||data.limit<=0||data.limit>cap||typeof data.limit_remaining!=='number'||!Number.isFinite(data.limit_remaining)||data.limit_remaining<=0||data.limit_reset!=='daily')
       return Response.json({error:'Media key needs an approved daily spending limit'},{status:403});
+    // The quote is inserted by the authenticated server into the HMAC-signed
+    // path (not user-supplied credits). Never pass it to the upstream provider.
+    if(typeof quotedMicros!=='number'||!Number.isSafeInteger(quotedMicros)||quotedMicros<=0)
+      return Response.json({error:'Verified media cost quote required'},{status:400});
+    const capMicros=Math.floor(data.limit*1e6);
+    const remaining=Math.floor(Math.min(data.limit_remaining,data.limit)*1e6);
+    if(quotedMicros>remaining)
+      return Response.json({error:'Media budget exhausted'},{status:403});
+    const admission=await (async()=>{
+      const gate=env.REQUEST_GATES.get(env.REQUEST_GATES.idFromName('openrouter-media-global-budget-v1'));
+      return gate.fetch('https://request-gate.internal/media-budget',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({requested:quotedMicros,remaining,cap:capMicros}),
+      });
+    })().catch(()=>null);
+    if(!admission?.ok)return Response.json({error:'Media budget unavailable or exhausted'},{status:admission?.status===403?403:503});
   }
   return fetchOpenRouter(mediaEnv,path,init);
 }

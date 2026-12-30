@@ -22,6 +22,29 @@ export class RequestGate {
   async fetch(request: Request) {
     await this.ready;
     if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+    if (new URL(request.url).pathname === '/media-budget') {
+      // A single Worker-owned object coordinates every user and both media
+      // endpoints. Retain attempted spend for 26 hours, including unknown
+      // failures. Never release on a request timeout or an idempotent retry.
+      // Counting already-settled costs twice against provider remaining is
+      // intentional: provider usage reporting is not necessarily immediate.
+      const { requested, remaining, cap } = await request.json() as Record<string, unknown>;
+      if (typeof requested !== 'number' || typeof remaining !== 'number' || typeof cap !== 'number' ||
+          ![requested, remaining, cap].every(Number.isSafeInteger) ||
+          requested <= 0 || remaining < 0 || cap <= 0 || cap > 100_000_000 || remaining > cap)
+        return Response.json({ error: 'invalid_media_budget' }, { status: 400 });
+      const now = Date.now();
+      const allowed = this.state.storage.transactionSync(() => {
+        const sql = this.state.storage.sql;
+        sql.exec('CREATE TABLE IF NOT EXISTS media_budget_attempts (created_at INTEGER NOT NULL, micros INTEGER NOT NULL)');
+        sql.exec('DELETE FROM media_budget_attempts WHERE created_at < ?', now - 26 * 3600_000);
+        const used = sql.exec<{ used: number }>('SELECT COALESCE(SUM(micros),0) AS used FROM media_budget_attempts').toArray()[0].used;
+        if (used + requested > Math.min(cap, remaining)) return false;
+        sql.exec('INSERT INTO media_budget_attempts(created_at,micros) VALUES(?,?)', now, requested);
+        return true;
+      });
+      return Response.json(allowed ? { ok: true } : { error: 'media_budget_exhausted' }, { status: allowed ? 200 : 403 });
+    }
     const payload = await request.json() as { nonce?: string; timestamp?: number; userLimit?: number };
     const nonce = String(payload.nonce ?? '');
     const timestamp = Number(payload.timestamp);

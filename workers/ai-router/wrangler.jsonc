@@ -10,13 +10,20 @@
   "keep_vars": true,
   "observability": {
     "enabled": true,
-    "head_sampling_rate": 0.1
+    "head_sampling_rate": 0.1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
   },
   "secrets": {
     "required": [
       "AI_ROUTER_SECRET",
       "OPENROUTER_API_KEY",
-      "PICSART_API_KEY",
       "GAMMA_API_KEY",
       "GROQ_API_KEY_1",
       "GROQ_API_KEY_2",
@@ -37,16 +44,18 @@
       "GEMINI_API_KEY_7",
       "GEMINI_API_KEY_8",
       "GEMINI_API_KEY_9",
-      "GEMINI_API_KEY_10"
+      "GEMINI_API_KEY_10",
+      "OPENROUTER_MEDIA_API_KEY"
     ]
   },
   "vars": {
-    "USER_REQUESTS_PER_MINUTE": 30,
-    "SERVICE_REQUESTS_PER_MINUTE": 120,
-    "SLOT_CONCURRENCY": 2,
-    "PROVIDER_TIMEOUT_MS": 120000,
-    "ROUTING_TIMEOUT_MS": 8000,
-    "ROUTING_MODEL": "openai/gpt-oss-120b"
+    "USER_REQUESTS_PER_MINUTE": "30",
+    "SERVICE_REQUESTS_PER_MINUTE": "120",
+    "SLOT_CONCURRENCY": "2",
+    "PROVIDER_TIMEOUT_MS": "120000",
+    "ROUTING_TIMEOUT_MS": "8000",
+    "ROUTING_MODEL": "llama-3.3-70b-versatile",
+    "OPENROUTER_MEDIA_KEY_CAP_USD": "2"
   },
   "durable_objects": {
     "bindings": [
@@ -68,5 +77,6 @@
         "KeyPool"
       ]
     }
-  ]
+  ],
+  "preview_urls": false
 }
