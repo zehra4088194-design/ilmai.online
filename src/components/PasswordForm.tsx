@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/client';
 import { Logo } from '@/components/ui/Logo';
 import { authAppOrigin, authCallbackPath } from '@/lib/auth-redirect';
+import { finishCaptchaAttempt } from '@/lib/captcha-attempt';
 import { isTurnstileEnabled, TurnstileCaptcha } from '@/components/TurnstileCaptcha';
 
 export function PasswordForm({ mode }: { mode: 'request' | 'update' }) {
@@ -34,10 +35,13 @@ export function PasswordForm({ mode }: { mode: 'request' | 'update' }) {
     }
     inFlight.current = true;
     setBusy(true); setError(null);
+    let captchaSent = false;
+    let succeeded = false;
     try {
       const supabase = createClient();
       if (isRequest) {
         const address = z.string().trim().email('Enter a valid email address.').parse(email);
+        captchaSent = isTurnstileEnabled;
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(address, {
           redirectTo: `${authAppOrigin(location.origin)}${authCallbackPath('/reset-password')}`,
           ...(isTurnstileEnabled ? { captchaToken } : {}),
@@ -53,16 +57,18 @@ export function PasswordForm({ mode }: { mode: 'request' | 'update' }) {
         if (updateError) throw updateError;
         setPassword(''); setConfirmation('');
       }
+      succeeded = true;
       setDone(true);
     } catch (e) {
       setError(e instanceof z.ZodError ? e.issues[0].message : e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally {
       inFlight.current = false;
       setBusy(false);
-      if (isRequest && isTurnstileEnabled) {
-        setCaptchaToken('');
-        setCaptchaResetNonce((value) => value + 1);
-      }
+      finishCaptchaAttempt({
+        sent: captchaSent, succeeded,
+        clear: () => setCaptchaToken(''),
+        reset: () => setCaptchaResetNonce((value) => value + 1),
+      });
     }
   }
 

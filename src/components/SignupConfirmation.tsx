@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Loader2, Mail } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
+import { finishCaptchaAttempt } from '@/lib/captcha-attempt';
 import { TurnstileCaptcha, isTurnstileEnabled } from '@/components/TurnstileCaptcha';
 import { createClient } from '@/lib/supabase/client';
 import { safeAuthRedirect } from '@/lib/auth-redirect';
@@ -90,8 +91,10 @@ export function SignupConfirmation({ email, next, onBack }: { email: string; nex
     }
     inFlight.current = true;
     setBusy('resend'); setError(null); setNotice(null);
+    let succeeded = false;
     try {
       await requestSignupConfirmation(email, destination, location.origin, isTurnstileEnabled ? captchaToken : undefined);
+      succeeded = true;
       setCode('');
       setResendOpen(false);
       setSeconds(RESEND_DELAY_SECONDS);
@@ -101,8 +104,11 @@ export function SignupConfirmation({ email, next, onBack }: { email: string; nex
     } finally {
       inFlight.current = false;
       setBusy(null);
-      setCaptchaToken('');
-      setCaptchaResetNonce((value) => value + 1);
+      finishCaptchaAttempt({
+        sent: isTurnstileEnabled, succeeded,
+        clear: () => setCaptchaToken(''),
+        reset: () => setCaptchaResetNonce((value) => value + 1),
+      });
     }
   }
 

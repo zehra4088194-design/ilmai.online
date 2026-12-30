@@ -9,6 +9,7 @@ type TurnstileRenderOptions = {
   sitekey: string;
   action: string;
   theme?: 'auto' | 'light' | 'dark';
+  appearance?: 'always' | 'execute' | 'interaction-only';
   callback: (token: string) => void;
   'expired-callback'?: () => void;
   'error-callback'?: () => void;
@@ -50,16 +51,20 @@ export function TurnstileCaptcha({
   useEffect(() => {
     if (!scriptReady || !containerRef.current || !window.turnstile || widgetIdRef.current) return;
 
+    let active = true;
+    onTokenRef.current('');
     widgetIdRef.current = window.turnstile.render(containerRef.current, {
       sitekey: SITE_KEY,
       action,
       theme: 'auto',
-      callback: (token) => onTokenRef.current(token),
-      'expired-callback': () => onTokenRef.current(''),
-      'error-callback': () => onTokenRef.current(''),
+      appearance: 'interaction-only',
+      callback: (token) => { if (active) onTokenRef.current(token); },
+      'expired-callback': () => { if (active) onTokenRef.current(''); },
+      'error-callback': () => { if (active) onTokenRef.current(''); },
     });
 
     return () => {
+      active = false;
       const widgetId = widgetIdRef.current;
       if (widgetId && window.turnstile) window.turnstile.remove(widgetId);
       widgetIdRef.current = null;
@@ -82,7 +87,7 @@ export function TurnstileCaptcha({
         onReady={() => setScriptReady(true)}
         onError={() => onTokenRef.current('')}
       />
-      <div ref={containerRef} className="min-h-[65px]" aria-label="Security verification" />
+      <div ref={containerRef} aria-label="Security verification" />
       <p className="mt-1 text-[11px] text-muted-foreground">Protected by Cloudflare Turnstile</p>
     </div>
   );
