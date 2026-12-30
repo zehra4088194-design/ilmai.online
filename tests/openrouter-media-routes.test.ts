@@ -55,7 +55,7 @@ describe('Guarded media routes with provider/wallet mocked',()=>{
     expect(response.status).toBe(200);
     expect(io.reserve).toHaveBeenCalledWith(expect.objectContaining({maxCredits:175}));
     expect(io.reserve.mock.invocationCallOrder[0]).toBeLessThan(io.fetch.mock.invocationCallOrder[0]);
-    expect(io.fetch).toHaveBeenCalledWith(expect.objectContaining({path:'/v1/images',body:expect.objectContaining({provider:{only:['recraft'],allow_fallbacks:false,data_collection:'deny'}})}));
+    expect(io.fetch).toHaveBeenCalledWith(expect.objectContaining({path:'/v1/images?ilm_media_quote_micros=8750',body:expect.objectContaining({provider:{only:['recraft'],allow_fallbacks:false,data_collection:'deny'}})}));
     expect(io.asset).toHaveBeenCalledWith(expect.objectContaining({status:'pending',meta:expect.objectContaining({request_id:'reservation',provider:'openrouter'})}));
     expect(io.rpc).toHaveBeenCalledWith('complete_image_generation',expect.objectContaining({p_charge:140,p_usage:expect.objectContaining({cost_usd:.007})}));
     expect((await response.json()).creditsCharged).toBe(140);
@@ -78,7 +78,7 @@ describe('Guarded media routes with provider/wallet mocked',()=>{
     expect(io.rpc).toHaveBeenCalledWith('reserve_generation',expect.objectContaining({p_amount:2500,p_kind:'video'}));
     expect(io.rpc).toHaveBeenCalledWith('heartbeat_video_reservation',expect.objectContaining({p_user:uid}));
     expect(io.rpc.mock.invocationCallOrder[1]).toBeLessThan(io.fetch.mock.invocationCallOrder[0]);
-    expect(io.fetch).toHaveBeenCalledWith(expect.objectContaining({path:expect.stringContaining('/v1/videos?ilm_idempotency='),body:expect.objectContaining({provider:{only:['xai'],data_collection:'deny'}})}));
+    expect(io.fetch).toHaveBeenCalledWith(expect.objectContaining({path:expect.stringMatching(/\/v1\/videos\?ilm_idempotency=.+&ilm_media_quote_micros=125000$/),body:expect.objectContaining({provider:{only:['xai'],data_collection:'deny'}})}));
   });
   it('does not submit if durable lease fails and does not release ambiguous accepted job',async()=>{
     io.rpc.mockImplementation(async(name:string,body:Record<string,unknown>)=>name==='reserve_generation'?{data:{id:body.p_id,status:'reserved'},error:null}:{data:{active:false},error:null});

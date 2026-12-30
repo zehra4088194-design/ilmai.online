@@ -70,8 +70,10 @@ export async function submitPendingVideo(job:Record<string,unknown>,userId:strin
   // exact same idempotency key and exact payload; never retry beyond 24h.
   if(config.provider!=='openrouter'||config.idempotency_key!==id||Date.now()-Date.parse(String(job.created_at))>=24*3600000)
     throw new HttpError(409,'Video submission requires reconciliation');
+  const quoteMicros=Math.ceil(Number(object(config.quote).maxUsd)*1e6-1e-8);
+  if(!Number.isSafeInteger(quoteMicros)||quoteMicros<=0)throw new HttpError(503,'Missing immutable video price quote');
   let response:Response;
-  try{response=await aiRouterFetch({userId,path:'/v1/videos?ilm_idempotency='+id,method:'POST',body:config.payload,signal:AbortSignal.timeout(45000)})}
+  try{response=await aiRouterFetch({userId,path:'/v1/videos?ilm_idempotency='+id+'&ilm_media_quote_micros='+quoteMicros,method:'POST',body:config.payload,signal:AbortSignal.timeout(45000)})}
   catch{return json({job,status:'queued',duplicate:true},{status:202,headers:{'Cache-Control':'private, no-store'}})}
   if(!response.ok) {
     // 409 and 5xx may hide accepted jobs: leave the protected hold in place.

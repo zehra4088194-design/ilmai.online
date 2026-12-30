@@ -79,6 +79,12 @@ async function proxyOpenRouter(request: Request, env: Env, path: string, bodyTex
     upstream.searchParams.delete('ilm_idempotency');
   }
   const isMediaOperation=(upstream.pathname.startsWith('/api/v1/images')||upstream.pathname.startsWith('/api/v1/videos'))&&!upstream.pathname.includes('/models');
+  const rawQuote=upstream.searchParams.get('ilm_media_quote_micros');
+  const quote=rawQuote!==null&&/^\d{1,9}$/.test(rawQuote)?Number(rawQuote):undefined;
+  upstream.searchParams.delete('ilm_media_quote_micros');
+  if(isMediaOperation&&request.method==='POST'&&
+      (!['/api/v1/images','/api/v1/videos'].includes(upstream.pathname)||quote===undefined||quote<=0))
+    return errorResponse(400,'Verified media cost quote required','invalid_media_quote');
   const fetcher=isMediaOperation?fetchOpenRouterMedia:fetchOpenRouter;
   const response = await fetcher(env, upstream.pathname.slice('/api/v1'.length) + upstream.search, {
     method: request.method,
@@ -86,7 +92,7 @@ async function proxyOpenRouter(request: Request, env: Env, path: string, bodyTex
     headers: { 'Content-Type': request.headers.get('content-type') ?? 'application/json', ...(idem ? {'Idempotency-Key':idem}:{} ) },
     body: request.method === 'GET' ? undefined : bodyText,
     signal: request.signal,
-  });
+  }, quote);
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', 'no-store');
   headers.set('X-Accel-Buffering', 'no');

@@ -74,7 +74,7 @@ export async function generateOpenRouterImage(userId:string,isAdmin:boolean,conf
   // resubmit after a timeout or ambiguous upstream error.
   const input={model:model.id,prompt:body.prompt+(body.negativePrompt?'\nAvoid: '+body.negativePrompt:''),n:1,...Object.fromEntries(Object.entries(options).filter(([,v])=>v!==undefined)), ...(references.length?{input_references:references.map(r=>({type:'image_url',image_url:{url:r.image_url}}))}:{}), provider:providerPolicy(model)};
   let response:Response;
-  try{response=await aiRouterFetch({userId,path:'/v1/images',method:'POST',body:input,signal:AbortSignal.timeout(180000)})}
+  try{response=await aiRouterFetch({userId,path:'/v1/images?ilm_media_quote_micros='+Math.ceil(quote.maxUsd*1e6-1e-8),method:'POST',body:input,signal:AbortSignal.timeout(180000)})}
   catch{await mark({mediaStatus:'reconciliation_required',reason:'submit_unknown'});throw new HttpError(503,'Image provider result is uncertain; do not retry this request. Contact support.')}
   if(!response.ok){
     if(response.status>=400&&response.status<500){await releaseGeneration(id,userId)}
