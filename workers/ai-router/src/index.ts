@@ -1,6 +1,6 @@
 import type { Env, ModelCandidate, Provider } from './env';
 import { verifyRequest } from './security';
-import { callChatProvider, fetchOpenRouter, routeAuto } from './providers';
+import { callChatProvider, fetchOpenRouter, fetchOpenRouterMedia, routeAuto } from './providers';
 
 export { RequestGate, KeyPool } from './durable-objects';
 const MAX_BODY = 4 * 1024 * 1024;
@@ -71,9 +71,19 @@ async function handleChat(request: Request, env: Env, bodyText: string) {
   return new Response(routed.response.body, { status: routed.response.status, headers });
 }
 async function proxyOpenRouter(request: Request, env: Env, path: string, bodyText: string) {
-  const response = await fetchOpenRouter(env, path, {
+  const upstream = new URL('https://openrouter.ai/api/v1' + path);
+  const idem = upstream.searchParams.get('ilm_idempotency');
+  if (idem !== null) {
+    if (request.method !== 'POST' || upstream.pathname !== '/api/v1/videos' || !/^[0-9a-f-]{36}$/.test(idem))
+      return errorResponse(400,'Invalid media idempotency key','invalid_idempotency_key');
+    upstream.searchParams.delete('ilm_idempotency');
+  }
+  const isMediaOperation=(upstream.pathname.startsWith('/api/v1/images')||upstream.pathname.startsWith('/api/v1/videos'))&&!upstream.pathname.includes('/models');
+  const fetcher=isMediaOperation?fetchOpenRouterMedia:fetchOpenRouter;
+  const response = await fetcher(env, upstream.pathname.slice('/api/v1'.length) + upstream.search, {
     method: request.method,
-    headers: { 'Content-Type': request.headers.get('content-type') ?? 'application/json' },
+    ...(upstream.pathname.startsWith('/api/v1/videos') || upstream.pathname.startsWith('/api/v1/images') ? { redirect: 'manual' as const } : {}),
+    headers: { 'Content-Type': request.headers.get('content-type') ?? 'application/json', ...(idem ? {'Idempotency-Key':idem}:{} ) },
     body: request.method === 'GET' ? undefined : bodyText,
     signal: request.signal,
   });
@@ -134,7 +144,7 @@ function assetMime(bytes: Uint8Array, kind: string): string | null {
  * The Worker only accepts server-HMAC-authenticated requests, trusted Picsart URLs,
  * bounded objects and pre-signed Backblaze S3 URLs. Media bytes never pass through Next.js.
  */
-async function transferPicsartAsset(request: Request, env: Env, bodyText: string, userId: string) {
+async function transferPicsartAsset(request: Request, env: Env, bodyText: string, userId: string, openRouter=false) {
   let input: {
     sourceUrl?: unknown;
     kind?: unknown;
@@ -175,23 +185,31 @@ async function transferPicsartAsset(request: Request, env: Env, bodyText: string
   catch { return errorResponse(400, 'Invalid Picsart asset URL', 'picsart_asset_url_invalid'); }
   const assertPicsartHost = (url: URL) =>
     url.protocol === 'https:' && (url.hostname === 'picsart.com' || url.hostname.endsWith('.picsart.com'));
-  if (!assertPicsartHost(source)) return errorResponse(400, 'Picsart asset URL is outside the trusted CDN', 'picsart_asset_url_untrusted');
-
   let response: Response | null = null;
-  try {
-    for (let redirects = 0; redirects <= 3; redirects++) {
-      response = await fetch(source, { method: 'GET', redirect: 'manual', signal: request.signal });
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location');
-        if (!location || redirects === 3) return errorResponse(502, 'Picsart CDN redirect could not be followed safely', 'picsart_redirect_invalid');
-        source = new URL(location, source);
-        if (!assertPicsartHost(source)) return errorResponse(502, 'Picsart redirected outside its trusted CDN', 'picsart_redirect_untrusted');
-        continue;
+  if(openRouter) {
+    // Authenticated content endpoint only, fixed origin and exact job URL. No
+    // redirects with provider Authorization forwarded to a storage CDN.
+    if(kind!=='video'||source.origin!=='https://openrouter.ai'||!/^\/api\/v1\/videos\/gen-vid-[A-Za-z0-9_-]{1,180}\/content$/.test(source.pathname)||source.search!=='?index=0')
+      return errorResponse(400,'Untrusted OpenRouter content URL','media_source_invalid');
+    try{response=await fetchOpenRouterMedia(env,source.pathname.slice('/api/v1'.length)+source.search,{method:'GET',redirect:'error',signal:request.signal})}
+    catch{return errorResponse(502,'Could not fetch OpenRouter video content','media_source_failed')}
+  }else{
+    if (!assertPicsartHost(source)) return errorResponse(400, 'Picsart asset URL is outside the trusted CDN', 'picsart_asset_url_untrusted');
+    try {
+      for (let redirects = 0; redirects <= 3; redirects++) {
+        response = await fetch(source, { method: 'GET', redirect: 'manual', signal: request.signal });
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get('location');
+          if (!location || redirects === 3) return errorResponse(502, 'Picsart CDN redirect could not be followed safely', 'picsart_redirect_invalid');
+          source = new URL(location, source);
+          if (!assertPicsartHost(source)) return errorResponse(502, 'Picsart redirected outside its trusted CDN', 'picsart_redirect_untrusted');
+          continue;
+        }
+        break;
       }
-      break;
+    } catch {
+      return errorResponse(502, 'Could not download the generated file from Picsart', 'picsart_asset_download_failed');
     }
-  } catch {
-    return errorResponse(502, 'Could not download the generated file from Picsart', 'picsart_asset_download_failed');
   }
   if (!response || !response.ok || !response.body)
     return errorResponse(502, 'Picsart returned an unavailable or empty generated file', 'picsart_asset_download_failed');
@@ -339,13 +357,18 @@ export default {
         providers: keyStates,
         openrouterConfigured: !!env.OPENROUTER_API_KEY,
         picsartConfigured: !!env.PICSART_API_KEY,
+        openrouterMediaConfigured: !!env.OPENROUTER_MEDIA_API_KEY && env.OPENROUTER_MEDIA_API_KEY!==env.OPENROUTER_API_KEY,
       }, { headers: { 'Cache-Control': 'no-store' } });
     }
     if (request.method === 'POST' && url.pathname === '/v1/chat/completions') return handleChat(request, env, bodyText);
+    if (request.method === 'GET' && /^\/openrouter\/models\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/endpoints$/.test(url.pathname))
+      return proxyOpenRouter(request, env, url.pathname.slice('/openrouter'.length), bodyText);
     if (url.pathname === '/openrouter/models' && request.method === 'GET')
       return proxyOpenRouter(request, env, '/models' + url.search, bodyText);
     if (url.pathname.startsWith('/gamma/'))
       return proxyGamma(request, env, url.pathname, bodyText);
+    if (url.pathname === '/media/openrouter-transfer' && request.method === 'POST')
+      return transferPicsartAsset(request, env, bodyText, auth.userId, true);
     if (url.pathname === '/media/picsart-transfer' && request.method === 'POST')
       return transferPicsartAsset(request, env, bodyText, auth.userId);
     if (url.pathname.startsWith('/picsart/')) {

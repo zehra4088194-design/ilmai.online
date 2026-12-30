@@ -1,6 +1,8 @@
 export interface Env {
   AI_ROUTER_SECRET: string;
   OPENROUTER_API_KEY?: string;
+  OPENROUTER_MEDIA_API_KEY?: string;
+  OPENROUTER_MEDIA_KEY_CAP_USD?: string;
   PICSART_API_KEY?: string;
   GAMMA_API_KEY?: string;
   GROQ_API_KEY_1?: string; GROQ_API_KEY_2?: string; GROQ_API_KEY_3?: string; GROQ_API_KEY_4?: string; GROQ_API_KEY_5?: string;
