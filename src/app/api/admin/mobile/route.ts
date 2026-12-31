@@ -3,10 +3,11 @@ import { requireAdminApi } from '@/lib/auth';
 import { adminClient, studyDb, walletDb } from '@/lib/supabase/admin';
 import { DEFAULT_SETTINGS, WALLET_SETTING_KEYS } from '@/lib/settings';
 import { storageConfigured } from '@/lib/storage/b2';
+import { getAllTextModels } from '@/lib/models';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const SECTIONS = ['overview','usage','users','settings','modes','skills','media'] as const;
+const SECTIONS = ['overview','usage','users','settings','modes','skills','media','models'] as const;
 type Section = typeof SECTIONS[number];
 const USAGE_KINDS = ['all','chat','compare','image','image_understanding','video','presentation','test','quiz','suggest','prompt_enhance','website'] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,16 +44,16 @@ export function parseMobileAdminQuery(url:string) {
   const p=new URL(url).searchParams;
   const s=p.get('section') as Section;
   if(!SECTIONS.includes(s))fail();
-  const allowed = new Set(['section',...(['overview','settings'].includes(s)?[]:['page','limit']),...(s==='overview'?['days']:[]),...(s==='users'?['q']:[]),...(s==='usage'?['kind','status']:[]),...(['modes','skills'].includes(s)?['id']:[])]);
+  const allowed = new Set(['section',...(['overview','settings'].includes(s)?[]:['page','limit']),...(s==='overview'?['days']:[]),...(['users','models'].includes(s)?['q']:[]),...(s==='usage'?['kind','status']:s==='models'?['status']:[]),...(['modes','skills'].includes(s)?['id']:[])]);
   for(const key of p.keys()) if(!allowed.has(key)||p.getAll(key).length!==1)fail();
   const page=integer(p.get('page'),1,1,100), limit=integer(p.get('limit'),25,1,50);
   const days=integer(p.get('days'),30,7,90);
   const q=(p.get('q')??'').trim();
   // Search is deliberately constrained to safe literal chunks, never raw PostgREST filter grammar.
   // A name/email containing another character can still be found by a safe substring.
-  if(q.length>80||!/^[-\p{L}\p{M}\p{N} .@+]*$/u.test(q))fail();
+  if(q.length>80|| (s==='users'&&!/^[-\p{L}\p{M}\p{N} .@+]*$/u.test(q)) || /[\u0000-\u001f\u007f]/u.test(q))fail();
   const kind=p.get('kind')??'all', status=p.get('status')??'all';
-  if(!(USAGE_KINDS as readonly string[]).includes(kind)||!['all','error'].includes(status))fail();
+  if(!(USAGE_KINDS as readonly string[]).includes(kind)||!(s==='models'?['all','enabled','disabled','free']:['all','error']).includes(status))fail();
   const id=p.get('id');
   if(id!==null&&(!UUID.test(id)||p.has('page')||p.has('limit')))fail();
   return {section:s,page,limit,days,q,kind,status,id,offset:(page-1)*limit};
@@ -161,6 +162,21 @@ const get = handle(async(req:Request)=>{
       const list=rows(checked(await db.from('media_assets').select(COLUMNS.media).order('created_at',{ascending:false}).order('id',{ascending:false}).range(q.offset,end)));
       const labels=await profileLabels(db,list.slice(0,q.limit));
       return respond(pageResult(q,list.map(r=>({...pick(r,MEDIA_FIELDS),email:str(labels.get(String(r.user_id))?.email)})),{storageConfigured:storageConfigured()}));
+    }
+    case 'models':{
+      // Same public catalogue and admin override projection as the existing web admin.
+      // Catalogue discovery is metadata-only; no model inference or paid media requests.
+      const list = await getAllTextModels().catch(()=>unavailable());
+      const search=q.q.toLowerCase();
+      const filtered=list.filter(m =>
+        (q.status==='all'||(q.status==='enabled'?m.enabled:q.status==='disabled'?!m.enabled:m.isFree)) &&
+        (!search||m.name.toLowerCase().includes(search)||m.id.toLowerCase().includes(search))
+      );
+      const selected=filtered.slice(q.offset,end+1).map(m=>({
+        id:m.id,name:m.name,provider:m.provider,context:m.context,pricePromptPerM:m.pricePromptPerM,
+        priceCompletionPerM:m.priceCompletionPerM,isFree:m.isFree,tier:m.tier,enabled:m.enabled,isDefault:m.isDefault,
+      }));
+      return respond(pageResult(q,selected,{total:filtered.length}));
     }
     case 'overview':{
       const since=new Date(Date.now()-q.days*864e5).toISOString();
