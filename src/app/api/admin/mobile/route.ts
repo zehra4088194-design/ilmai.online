@@ -40,7 +40,7 @@ const integer = (s:string|null,d:number,lo:number,hi:number) => {
   if(!/^\d{1,5}$/.test(s))fail();
   const n=Number(s); if(!Number.isSafeInteger(n)||n<lo||n>hi)fail();return n;
 };
-export function parseMobileAdminQuery(url:string) {
+function parseMobileAdminQuery(url:string) {
   const p=new URL(url).searchParams;
   const s=p.get('section') as Section;
   if(!SECTIONS.includes(s))fail();
