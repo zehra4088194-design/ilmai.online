@@ -23,6 +23,9 @@ const ACTIVE = new Set(['queued','submitted','processing','downloading','storing
 export function VideoTool() {
   const { refreshMe } = useApp();
   const toast = useToast();
+  const [provider,setProvider] = useState('');
+  const [generationEnabled,setGenerationEnabled] = useState(false);
+  const [previewOnly,setPreviewOnly] = useState(false);
   const [models,setModels] = useState<VideoModel[]>([]);
   const [templates,setTemplates] = useState<VideoTemplate[]>([]);
   const [modelId,setModelId] = useState('auto');
@@ -41,7 +44,7 @@ export function VideoTool() {
   const [maxDuration,setMaxDuration] = useState(30);
 
   const selected = useMemo(() => models.find((model)=>model.id===modelId) ?? null,[models,modelId]);
-  const requiresQuote=models.some(m=>!!m.reservationByOptions);
+  const requiresQuote=provider==='openrouter';
   const optionKey=[duration,resolution,generateAudio].join('|');
   const availableQuotes=(modelId==='auto'?models.filter(m=>m.supportedAspectRatios.includes(aspectRatio)):[selected]).flatMap(m=>m?.reservationByOptions?.[optionKey]===undefined?[]:[m.reservationByOptions[optionKey]]);
   const reservation=requiresQuote?(availableQuotes.length?Math.min(...availableQuotes):undefined):(creditsPerSecond>0?creditsPerSecond*duration:undefined);
@@ -77,12 +80,16 @@ export function VideoTool() {
   },[]);
 
   const loadModels = useCallback(async () => {
+    setGenerationEnabled(false);
     const [result,creativeData] = await Promise.all([
-      api<{models:VideoModel[];creditsPerSecond:number;maxDuration:number;defaultModel:string|null}>('/api/models/videos','GET'),
+      api<{models:VideoModel[];creditsPerSecond:number;maxDuration:number;defaultModel:string|null;provider:string;generationEnabled:boolean;previewOnly?:boolean;pilot?:boolean}>('/api/models/videos','GET'),
       api<{creatives:VideoTemplate[]}>('/api/creatives?location=video_template','GET').catch(()=>({creatives:[]})),
     ]);
     setTemplates(creativeData.creatives??[]);
     setModels(result.models);
+    setProvider(result.provider);
+    setGenerationEnabled(result.generationEnabled===true);
+    setPreviewOnly(result.previewOnly===true);
     setCreditsPerSecond(result.creditsPerSecond);
     setMaxDuration(result.maxDuration);
     const defaultId = result.defaultModel && result.models.some((model)=>model.id===result.defaultModel) ? result.defaultModel : 'auto';
@@ -92,7 +99,11 @@ export function VideoTool() {
     setDuration((current)=>first?.supportedDurations.includes(current)&&current<=result.maxDuration?current:allowedDuration);
     setAspectRatio((current)=>first?.supportedAspectRatios.includes(current)?current:first?.supportedAspectRatios[0]??'16:9');
     setResolution((current)=>first?.supportedResolutions.includes(current)?current:first?.supportedResolutions[0]??'');
-    setGenerateAudio(!!first?.generateAudio);
+    setGenerateAudio(false);
+    if (first?.reservationByOptions) {
+      const initial=Object.entries(first.reservationByOptions).sort((a,b)=>a[1]-b[1])[0]?.[0]?.split('|');
+      if(initial){setDuration(Number(initial[0]));setResolution(initial[1]);setGenerateAudio(initial[2]==='true');}
+    }
   },[]);
 
   const pollJob = useCallback(async (id:string) => {
@@ -123,7 +134,7 @@ export function VideoTool() {
   },[jobs,pollJob]);
 
   async function generate() {
-    if(busy||uploading||prompt.trim().length<3||reservation===undefined) return;
+    if(!generationEnabled||busy||uploading||prompt.trim().length<3||reservation===undefined) return;
     setBusy(true);setError('');
     try {
       const result=await api<{job:VideoJob}>('/api/generate/video','POST',{
@@ -162,7 +173,7 @@ export function VideoTool() {
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm font-medium">Video model
             <select className="input" value={modelId} onChange={(e)=>setModelId(e.target.value)} disabled={busy}>
-              <option value="auto">Auto · default compatible Picsart model</option>
+              <option value="auto">Auto · compatible {provider==='openrouter'?'OpenRouter':'video'} model</option>
               {models.map((model)=><option key={model.id} value={model.id}>{model.name}</option>)}
             </select>
           </label>
@@ -184,8 +195,9 @@ export function VideoTool() {
         </div>
         {choices.audio&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={generateAudio} onChange={(e)=>setGenerateAudio(e.target.checked)}/>Generate audio where supported</label>}
         {choices.frame&&<div className="space-y-2"><p className="text-sm font-semibold">First-frame image (optional)</p><AttachmentPicker value={frame} onChange={(items)=>setFrame(items.slice(0,1))} disabled={busy} onUploadingChange={setUploading}/><p className="text-xs text-muted-foreground">Only compatible models can use this image as the exact opening frame.</p></div>}
-        <p className="text-xs text-muted-foreground">{reservation!==undefined?'Reserve up to '+reservation+' credits. Actual verified usage settles the debit.':'No verified credit quote for these options.'}</p>
-        <button className="btn-primary" disabled={busy||uploading||!models.length||prompt.trim().length<3||!choices.durations.length||reservation===undefined} onClick={generate}>
+        <p className="text-xs text-muted-foreground">{reservation!==undefined?(previewOnly?'Estimated reservation: ':'Reserve up to ')+reservation+' credits. Actual provider usage is verified.':'No verified credit quote for these options.'}</p>
+        {!generationEnabled&&<p role="status" className="text-xs text-muted-foreground">Catalogue preview only. Paid generation is disabled.</p>}
+        <button className="btn-primary" disabled={!generationEnabled||busy||uploading||!models.length||prompt.trim().length<3||!choices.durations.length||reservation===undefined} onClick={generate}>
           {busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{busy?'Submitting…':'Generate video'}
         </button>
       </section>

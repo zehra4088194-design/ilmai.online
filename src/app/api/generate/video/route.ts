@@ -3,12 +3,12 @@ import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import { handle, HttpError, json } from '@/lib/http';
 import { requireUserApi } from '@/lib/auth';
-import { requireFeature } from '@/lib/features';
 import { adminClient } from '@/lib/supabase/admin';
 import { picsartSubmitModel, buildPicsartParams } from '@/lib/picsart-models';
 import { getVideoModels } from '@/lib/video-models';
 import { signedDownloadUrl } from '@/lib/storage/b2';
 import { isOpenRouterMedia } from '@/lib/openrouter-media';
+import { mediaLaunch, requireMediaFeature, mediaSubmissionConfig, assertPilotReady } from '@/lib/media-launch-policy';
 import { submitOpenRouterVideo } from '@/lib/openrouter-video-job';
 import { validateAttachments } from '@/lib/attachments';
 
@@ -53,10 +53,15 @@ export const GET = handle(async () => {
 
 export const POST = handle(async (req: NextRequest) => {
   const { profile, isAdmin } = await requireUserApi();
-  const feature = await requireFeature('video_generation', profile.plan, isAdmin);
+  const feature = await requireMediaFeature('video_generation', profile.id, profile.plan, isAdmin);
   const body = Body.parse(await req.json());
   const config = feature.config ?? {};
-  if (isOpenRouterMedia(config)) return submitOpenRouterVideo(profile.id,isAdmin,config,body);
+  if (isOpenRouterMedia(config)) {
+    const submission=mediaSubmissionConfig(feature,isAdmin,profile.id,profile.plan);
+    if(mediaLaunch(feature,isAdmin,profile.id,profile.plan).pilot) await assertPilotReady(profile.id);
+    return submitOpenRouterVideo(profile.id,isAdmin,submission,body);
+  }
+  if (!feature.enabled || feature.coming_soon || !feature.visible) throw new HttpError(403,'Legacy media generation is unavailable','media_paid_disabled');
   const creditsPerSecond = Number(config.credits_per_second ?? 0);
   if (!Number.isSafeInteger(creditsPerSecond) || creditsPerSecond <= 0)
     throw new HttpError(503, 'Video credit pricing has not been configured by the administrator', 'video_pricing_unconfigured');

@@ -28,6 +28,8 @@ const FORMATS = ['png','jpeg','webp'] as const;
 export function ImageTool() {
   const { refreshMe } = useApp();
   const toast = useToast();
+  const [generationEnabled,setGenerationEnabled] = useState(false);
+  const [previewOnly,setPreviewOnly] = useState(false);
   const [models, setModels] = useState<ImageModel[]>([]);
   const [modelId, setModelId] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -54,13 +56,15 @@ export function ImageTool() {
     : !!selectedModel?.parameters.includes(key);
 
   const loadModels = useCallback(async () => {
-    setLoadingModels(true); setError('');
+    setLoadingModels(true); setGenerationEnabled(false); setError('');
     try {
       const [data,creativeData] = await Promise.all([
-        api<{ models: ImageModel[] }>('/api/models/images', 'GET'),
+        api<{ models: ImageModel[]; generationEnabled:boolean; previewOnly?:boolean; pilot?:boolean }>('/api/models/images', 'GET'),
         api<{ creatives: {id:string;title:string;altText:string;templatePrompt:string;url:string}[] }>('/api/creatives?location=image_template','GET').catch(()=>({creatives:[]})),
       ]);
       setModels(data.models ?? []);
+      setGenerationEnabled(data.generationEnabled===true);
+      setPreviewOnly(data.previewOnly===true);
       setTemplates([
         ...BUILT_IN_TEMPLATES,
         ...creativeData.creatives.map((item)=>({
@@ -97,7 +101,7 @@ export function ImageTool() {
   }
 
   async function generate() {
-    if (busy || uploading || prompt.trim().length < 3 || !modelId || (requiresQuote&&selectedReservation===undefined)) return;
+    if (!generationEnabled || busy || uploading || prompt.trim().length < 3 || !modelId || (requiresQuote&&selectedReservation===undefined)) return;
     setBusy(true); setAction('Generating image'); setError('');
     try {
       const nativeNegativePrompt = supports('negative_prompt');
@@ -185,8 +189,9 @@ export function ImageTool() {
           </label>}
         </div>
         {selectedModel && <p className="text-xs text-muted-foreground">{selectedModel.description || selectedModel.id} · {selectedModel.parameters.length} reported options detected from the live model catalog.</p>}
-        {requiresQuote&&<p className="text-xs text-muted-foreground">{selectedReservation===undefined?'Price unavailable for these options.':'Reserve up to '+selectedReservation+' credits; actual verified usage settles the debit.'}</p>}
-        <button className="btn-primary w-full !py-3 sm:w-auto" disabled={busy || uploading || loadingModels || !modelId || prompt.trim().length < 3 || (requiresQuote&&selectedReservation===undefined)} onClick={generate}>
+        {requiresQuote&&<p className="text-xs text-muted-foreground">{selectedReservation===undefined?'Price unavailable for these options.':(previewOnly?'Estimated reservation: ':'Reserve up to ')+selectedReservation+' credits; actual provider usage is verified.'}</p>}
+        {!generationEnabled&&<p role="status" className="text-xs text-muted-foreground">Catalogue preview only. Paid generation is disabled.</p>}
+        <button className="btn-primary w-full !py-3 sm:w-auto" disabled={!generationEnabled || busy || uploading || loadingModels || !modelId || prompt.trim().length < 3 || (requiresQuote&&selectedReservation===undefined)} onClick={generate}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} {busy ? action || 'Working…' : 'Generate image'}
         </button>
       </section>

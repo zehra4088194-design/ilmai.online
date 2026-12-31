@@ -112,3 +112,28 @@ describe('OpenRouter media key spend guard',()=>{
     }finally{globalThis.fetch=original}
   });
 });
+
+describe('signed read-only media health',()=>{
+  it('attests only capped dedicated keys; rejects unsigned requests and never posts or returns credentials',async()=>{
+    const env={AI_ROUTER_SECRET:'fixture-secret',OPENROUTER_API_KEY:'fixture-chat',OPENROUTER_MEDIA_API_KEY:'fixture-media',OPENROUTER_MEDIA_KEY_CAP_USD:'.1',REQUEST_GATES:{idFromName:(s:string)=>s,get:()=>({fetch:()=>Promise.resolve(Response.json({ok:true}))})}} as unknown as Env;
+    const original=globalThis.fetch;
+    const path='/providers/media-health';let called=0;let limit:number|null=.1;
+    async function signed(e:Env){
+      const stamp=String(Date.now()),nonce=crypto.randomUUID();
+      const signature=await hmacSha256(e.AI_ROUTER_SECRET,[stamp,nonce,'GET',path,''].join('.'));
+      return worker.fetch(new Request('https://worker.invalid'+path,{headers:{'x-ilm-timestamp':stamp,'x-ilm-nonce':nonce,'x-ilm-signature':signature,'x-ilm-user-id':'fixture-user','x-ilm-request-id':crypto.randomUUID()}}),e);
+    }
+    try{
+      globalThis.fetch=async(input,init)=>{
+        called++;assert.ok(String(input).endsWith('/key'));assert.equal(init?.method,'GET');assert.equal(new Headers(init?.headers).get('authorization'),'Bearer fixture-media');
+        return Response.json({data:{limit,limit_remaining:limit,limit_reset:'daily',key:'must-not-leak'}});
+      };
+      assert.equal((await worker.fetch(new Request('https://worker.invalid'+path),env)).status,401);
+      assert.deepEqual(await (await signed({...env,OPENROUTER_MEDIA_API_KEY:'fixture-chat'})).json(),{ready:false});
+      assert.equal(called,0);
+      assert.deepEqual(await (await signed(env)).json(),{ready:true,workerLimitUsd:.1,providerLimitUsd:.1});
+      limit=null;assert.deepEqual(await (await signed(env)).json(),{ready:false,workerLimitUsd:.1,providerLimitUsd:null});
+      assert.equal(called,2);
+    }finally{globalThis.fetch=original}
+  });
+});
