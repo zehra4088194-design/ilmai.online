@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from '@/lib/http';
 
-const m=vi.hoisted(()=>({requireAdmin:vi.fn(),admin:vi.fn(),study:vi.fn(),wallet:vi.fn(),storage:vi.fn()}));
+const m=vi.hoisted(()=>({requireAdmin:vi.fn(),admin:vi.fn(),study:vi.fn(),wallet:vi.fn(),storage:vi.fn(),models:vi.fn()}));
 vi.mock('@/lib/auth',()=>({requireAdminApi:m.requireAdmin}));
 vi.mock('@/lib/supabase/admin',()=>({adminClient:m.admin,studyDb:m.study,walletDb:m.wallet}));
 vi.mock('@/lib/settings',()=>({DEFAULT_SETTINGS:{site_name:'Ilm AI',maintenance_mode:false,signups_enabled:true,announcement:{enabled:false,text:''},system_prompt:'default',default_credits:500,daily_free_credits:100,credits_per_usd:10000,standard_model_multiplier:1,premium_model_multiplier:4,min_credits_per_msg:1,usd_pkr_rate:{}},WALLET_SETTING_KEYS:['default_credits','daily_free_credits','credits_per_usd','standard_model_multiplier','premium_model_multiplier','min_credits_per_msg','usd_pkr_rate']}));
 vi.mock('@/lib/storage/b2',()=>({storageConfigured:m.storage}));
+vi.mock('@/lib/models',()=>({getAllTextModels:m.models}));
 import { GET,parseMobileAdminQuery } from '@/app/api/admin/mobile/route';
 
 type Result={data:unknown;error:unknown;count?:number|null};
@@ -90,6 +91,18 @@ describe('native Online administrator read adapter',()=>{
     const body=await(await GET(request('section=overview&days=7'))).json();
     expect(body.overview.users_total).toBe(3);expect(body.learning).toMatchObject({attemptsTotal:8,attemptsSample:1,averageScore:75,quizzes:4,suggestions:2});
     expect(JSON.stringify(body)).not.toMatch(/secret|private|top_users|provider_key/);
+  });
+  it('includes disabled text models, supports bounded filtering, and strips provider secrets',async()=>{
+    m.admin.mockReturnValue({});
+    m.models.mockResolvedValue([
+      {id:'vendor/enabled',name:'Enabled',provider:'vendor',context:1000,pricePromptPerM:0,priceCompletionPerM:0,isFree:true,tier:'free',enabled:true,isDefault:false,api_key:'secret'},
+      {id:'vendor/disabled',name:'Disabled',provider:'vendor',context:2000,pricePromptPerM:1,priceCompletionPerM:2,isFree:false,tier:'pro',enabled:false,isDefault:false,notes:'secret'},
+    ]);
+    let body=await(await GET(request('section=models&limit=1'))).json();
+    expect(body).toMatchObject({total:2,hasMore:true,items:[{id:'vendor/enabled',enabled:true}]});
+    body=await(await GET(request('section=models&status=disabled&q=vendor%2Fdisabled'))).json();
+    expect(body).toMatchObject({total:1,hasMore:false,items:[{id:'vendor/disabled',enabled:false}]});
+    expect(JSON.stringify(body)).not.toContain('secret');
   });
   it('fails closed and sanitizes DB failure, rather than exposing raw error or false empty data',async()=>{
     m.admin.mockReturnValue({from:vi.fn(()=>query({data:null,error:{message:'token leaked'}}))});
