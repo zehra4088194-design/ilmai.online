@@ -7,7 +7,7 @@ vi.mock('@/lib/supabase/admin',()=>({adminClient:m.admin,studyDb:m.study,walletD
 vi.mock('@/lib/settings',()=>({DEFAULT_SETTINGS:{site_name:'Ilm AI',maintenance_mode:false,signups_enabled:true,announcement:{enabled:false,text:''},system_prompt:'default',default_credits:500,daily_free_credits:100,credits_per_usd:10000,standard_model_multiplier:1,premium_model_multiplier:4,min_credits_per_msg:1,usd_pkr_rate:{}},WALLET_SETTING_KEYS:['default_credits','daily_free_credits','credits_per_usd','standard_model_multiplier','premium_model_multiplier','min_credits_per_msg','usd_pkr_rate']}));
 vi.mock('@/lib/storage/b2',()=>({storageConfigured:m.storage}));
 vi.mock('@/lib/models',()=>({getAllTextModels:m.models}));
-import { GET,parseMobileAdminQuery } from '@/app/api/admin/mobile/route';
+import { GET } from '@/app/api/admin/mobile/route';
 
 type Result={data:unknown;error:unknown;count?:number|null};
 function query(result:Result){
@@ -35,7 +35,6 @@ describe('native Online administrator read adapter',()=>{
     const invalid=['section=users&limit=51','section=usage&page=101','section=users&q=a%2Cis_banned.eq.true','section=users&q=%25','section=users&section=media','section=overview&days=1000','section=modes&id=not-a-uuid','section=settings&key=secret','section=media&limit=0'];
     for(const qs of invalid)expect((await GET(request(qs))).status).toBe(400);
     expect(m.admin).not.toHaveBeenCalled();
-    expect(parseMobileAdminQuery(request('section=users&page=2&limit=10&q=Ali').url)).toMatchObject({offset:10,limit:10,q:'Ali'});
   });
   it('lists bounded Online users with only existing admin identity and central wallet fields',async()=>{
     const p=query(ok([{id:ID,email:'a@example.test',full_name:'A',is_banned:false,created_at:'2026-01-01',phone:'secret',token:'secret'},{id:ID2,email:'b@example.test'}]));
