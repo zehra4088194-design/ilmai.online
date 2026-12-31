@@ -58,7 +58,7 @@ export async function generateOpenRouterImage(userId:string,isAdmin:boolean,conf
   let expectedUsd:number;
   try{expectedUsd=imageUsd(model.pricing,1,references.length,resolution)}catch{throw new HttpError(400,'This image option has no verified price')}
   const quote=requireMediaQuote(expectedUsd,policy);
-  if(body.maxCredits===undefined||(isAdmin?0:quote.reservedCredits)>body.maxCredits)throw new HttpError(409,"Image price changed or request has no confirmed quote. Refresh the model catalogue.", "media_quote_changed");
+  if(body.maxCredits===undefined||quote.reservedCredits>body.maxCredits)throw new HttpError(409,"Image price changed or request has no confirmed quote. Refresh the model catalogue.", "media_quote_changed");
   const id=await reserveGeneration({userId,isAdmin,kind:'image',key:body.requestId,maxCredits:quote.reservedCredits});
   const mark=async(details:Record<string,unknown>)=>{
     const r=await db.schema('wallet').from('generation_requests').update({result:{provider:'openrouter',model:model.id,quote,...details}}).eq('id',id).eq('user_id',userId).eq('status','reserved').select('id').maybeSingle();

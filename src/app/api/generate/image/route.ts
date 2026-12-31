@@ -3,12 +3,12 @@ import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import { handle, HttpError, json } from '@/lib/http';
 import { requireUserApi } from '@/lib/auth';
-import { requireFeature } from '@/lib/features';
 import { adminClient } from '@/lib/supabase/admin';
 import { signedDownloadUrl, deleteObject } from '@/lib/storage/b2';
 import { getImageModel, supports, enumValues } from '@/lib/image-models';
 import { generateOpenRouterImage } from '@/lib/openrouter-image-generation';
 import { isOpenRouterMedia } from '@/lib/openrouter-media';
+import { mediaLaunch, requireMediaFeature, mediaSubmissionConfig, assertPilotReady } from '@/lib/media-launch-policy';
 import { validateAttachments } from '@/lib/attachments';
 import {
   buildPicsartParams,
@@ -76,10 +76,15 @@ async function waitForImageJob(userId: string, jobId: string) {
 
 export const POST = handle(async (req: NextRequest) => {
   const { profile, isAdmin } = await requireUserApi();
-  const feature = await requireFeature('image_generation', profile.plan, isAdmin);
+  const feature = await requireMediaFeature('image_generation', profile.id, profile.plan, isAdmin);
   const body = Body.parse(await req.json());
   const config = feature.config ?? {};
-  if (isOpenRouterMedia(config)) return generateOpenRouterImage(profile.id,isAdmin,config,body);
+  if (isOpenRouterMedia(config)) {
+    const submission=mediaSubmissionConfig(feature,isAdmin,profile.id,profile.plan);
+    if(mediaLaunch(feature,isAdmin,profile.id,profile.plan).pilot) await assertPilotReady(profile.id);
+    return generateOpenRouterImage(profile.id,isAdmin,submission,body);
+  }
+  if (!feature.enabled || feature.coming_soon || !feature.visible) throw new HttpError(403,'Legacy media generation is unavailable','media_paid_disabled');
   const disabled = Array.isArray(config.disabled_models) ? config.disabled_models.filter((id): id is string => typeof id === 'string') : [];
   const legacyAllowed = Array.isArray(config.allowed_models) ? config.allowed_models.filter((id): id is string => typeof id === 'string') : [];
   const modelId = body.model ?? (typeof config.default_model === 'string' ? config.default_model : undefined);

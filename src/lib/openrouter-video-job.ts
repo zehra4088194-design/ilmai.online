@@ -41,7 +41,7 @@ export async function submitOpenRouterVideo(userId:string,isAdmin:boolean,config
   }).sort((a,b)=>a.quote.expectedUsd-b.quote.expectedUsd);
   const chosen=candidates[0]; if(!chosen)throw new HttpError(400,'No enabled OpenRouter video model has verified pricing for these options');
   const {m,duration,resolution,ratio,quote}=chosen;
-  if(body.maxCredits===undefined||(isAdmin?0:quote.reservedCredits)>body.maxCredits)throw new HttpError(409,"Video price changed or request has no confirmed quote. Refresh the model catalogue.","media_quote_changed");
+  if(body.maxCredits===undefined||quote.reservedCredits>body.maxCredits)throw new HttpError(409,"Video price changed or request has no confirmed quote. Refresh the model catalogue.","media_quote_changed");
   const db=adminClient();
   const max=Math.min(2,Math.max(1,Number(config.max_concurrent_jobs??1)));
   const count=await db.from('video_jobs').select('id',{count:'exact',head:true}).eq('user_id',userId).in('status',['queued','submitted','processing','downloading','storing']);
