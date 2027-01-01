@@ -190,7 +190,7 @@ export function ImageTool() {
         </div>
         {selectedModel && <p className="text-xs text-muted-foreground">{selectedModel.description || selectedModel.id} · {selectedModel.parameters.length} reported options detected from the live model catalog.</p>}
         {requiresQuote&&<p className="text-xs text-muted-foreground">{selectedReservation===undefined?'Price unavailable for these options.':(previewOnly?'Estimated reservation: ':'Reserve up to ')+selectedReservation+' credits; actual provider usage is verified.'}</p>}
-        {!generationEnabled&&<p role="status" className="text-xs text-muted-foreground">Catalogue preview only. Paid generation is disabled.</p>}
+        {!generationEnabled&&<p role="status" className="text-xs text-muted-foreground">{previewOnly?'Admin catalogue preview: admin accounts (including FREE) cannot submit paid media requests. A non-admin paid-plan account must be used after paid launch or a designated pilot is explicitly enabled.':'Paid media generation is disabled. Model availability alone does not grant paid access.'}</p>}
         <button className="btn-primary w-full !py-3 sm:w-auto" disabled={!generationEnabled || busy || uploading || loadingModels || !modelId || prompt.trim().length < 3 || (requiresQuote&&selectedReservation===undefined)} onClick={generate}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} {busy ? action || 'Working…' : 'Generate image'}
         </button>

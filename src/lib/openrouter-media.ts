@@ -15,8 +15,9 @@ export const isOpenRouterMedia = (config:Record<string,unknown>) => config.media
 export function allowedMediaModel(id:string, config:Record<string,unknown>) {
   // Keep legacy IDs isolated; new model allowlist is explicit and fail-closed.
   const allowed=strings(config.openrouter_allowed_models);
-  return allowed.includes(id)&&!strings(config.disabled_models).includes(id);
+  return validCatalogId(id)&&allowed.includes(id)&&!strings(config.disabled_models).includes(id);
 }
+export function configuredMediaIds(config:Record<string,unknown>) {return strings(config.openrouter_allowed_models).filter(id=>allowedMediaModel(id,config));}
 export function imageOptions(m:OpenRouterImage, key:string) { return strings(m.params[key]?.values); }
 export function safeRange(m:OpenRouterImage,key:string) { return m.params[key]?.type==='range' ? {min:Number(m.params[key].min),max:Number(m.params[key].max)}:null; }
 export function imageOptionsForUser(model:OpenRouterImage) {
@@ -30,10 +31,21 @@ export async function orMediaJson(userId:string,path:string,method:'GET'|'POST'=
   if (!parsed || typeof parsed!=='object') throw new HttpError(502,'OpenRouter returned invalid media data');
   return parsed as Record<string,unknown>;
 }
-export async function openRouterImages(userId:string):Promise<OpenRouterImage[]> {
-  const catalog=await orMediaJson(userId,'/v1/images/models');
-  if (!Array.isArray(catalog.data)) throw new HttpError(503,'OpenRouter image catalogue unavailable');
-  const available=catalog.data.map(object).filter(row=>typeof row.id==='string'&&Object.hasOwn(IMAGE_PROVIDERS,row.id));
+type CatalogMode = 'image'|'video';
+type CatalogRow = Record<string,unknown>;
+const validCatalogId = (id:unknown): id is string => typeof id==='string' && id.length<=200 &&
+  /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*(?::[A-Za-z0-9][A-Za-z0-9._-]*)?$/.test(id);
+async function discoverMedia(userId:string,mode:CatalogMode):Promise<CatalogRow[]> {
+  const data=await orMediaJson(userId,mode==='image'?'/v1/images/models':'/v1/videos/models');
+  if(!Array.isArray(data.data))throw new HttpError(503,'OpenRouter '+mode+' catalogue unavailable');
+  const seen=new Set<string>();
+  return data.data.map(object).filter(row=>{
+    if(!validCatalogId(row.id)||seen.has(row.id))return false;
+    seen.add(row.id);return true;
+  });
+}
+export async function openRouterImages(userId:string,discovered?:CatalogRow[],onlyIds?:string[]):Promise<OpenRouterImage[]> {
+  const available=(discovered??await discoverMedia(userId,'image')).filter(row=>typeof row.id==='string'&&Object.hasOwn(IMAGE_PROVIDERS,row.id)&&(!onlyIds||onlyIds.includes(row.id)));
   const selected=await Promise.allSettled(available.map(async row=>{
     const id=String(row.id); const provider=IMAGE_PROVIDERS[id];
     const result=await orMediaJson(userId,'/v1/images/models/'+id+'/endpoints');
@@ -41,24 +53,28 @@ export async function openRouterImages(userId:string):Promise<OpenRouterImage[]>
     if (!endpoint || !Array.isArray(endpoint.pricing)) throw new Error('Provider unavailable');
     const pricing=endpoint.pricing as ImagePriceLine[];
     const params=object(endpoint.supported_parameters) as Record<string,Param>;
-    // Verify at least one quote, and fail closed if any SKU is unsupported.
-    const resolution=strings(params.resolution?.values)[0];
-    imageUsd(pricing,1,0,resolution);
+    const inputs=modalityTypes(endpoint);
+    const refs=params.input_references;
+    if((inputs.length&&!inputs.includes('text'))||(refs?.type==='range'&&Number(refs.min)>0))throw new Error('Different input workflow required');
+    if(strings(params.output_format?.values).some(format=>!['png','jpeg','webp'].includes(format)))throw new Error('Unsupported output format');
+    const resolutions=strings(params.resolution?.values);
+    // Every offered resolution must be priced. Do not treat a new, unknown
+    // price variant as equivalent to a known base SKU.
+    for(const resolution of resolutions.length?resolutions:[undefined])imageUsd(pricing,1,0,resolution);
     return {id,name:String(row.name??id),description:String(row.description??''),provider,params,pricing};
   }));
   return selected.flatMap(result=>result.status==='fulfilled'?[result.value]:[]);
 }
-export async function openRouterVideos(userId:string):Promise<OpenRouterVideo[]> {
-  const result=await orMediaJson(userId,'/v1/videos/models');
-  if(!Array.isArray(result.data)) throw new HttpError(503,'OpenRouter video catalogue unavailable');
-  const catalog=result.data.map(object).flatMap(row=>{
-    const id=String(row.id??''); if(!Object.hasOwn(VIDEO_PROVIDERS,id))return [];
+export async function openRouterVideos(userId:string,discovered?:CatalogRow[],onlyIds?:string[]):Promise<OpenRouterVideo[]> {
+  const catalog=(discovered??await discoverMedia(userId,'video')).flatMap(row=>{
+    const id=String(row.id??''); if(!Object.hasOwn(VIDEO_PROVIDERS,id)||(onlyIds&&!onlyIds.includes(id)))return [];
     const durations=integers(row.supported_durations).filter(x=>x<=30);
     const resolutions=strings(row.supported_resolutions);const ratios=strings(row.supported_aspect_ratios);
     const skus=object(row.pricing_skus) as Record<string,string>;
     const audio=row.generate_audio===true,frames=id.startsWith('x-ai/')&&strings(row.supported_frame_images).some(v=>['first_frame','first','start'].includes(v));
     if(!durations.length||!resolutions.length||!ratios.length)return [];
-    try { videoUsd(id,skus,durations[0],resolutions[0],false,0); }
+    if(strings(row.required_input_modalities).some(mode=>mode!=='text')||(modalityTypes(row).length&&!modalityTypes(row).includes('text')))return [];
+    try { for(const resolution of resolutions){videoUsd(id,skus,durations[0],resolution,false,0);if(audio)videoUsd(id,skus,durations[0],resolution,true,0);} }
     catch{return []}
     return [{id,name:String(row.name??id),description:String(row.description??''),provider:VIDEO_PROVIDERS[id],durations,ratios,resolutions,audio,frames,skus}];
   });
@@ -69,6 +85,38 @@ export async function openRouterVideos(userId:string):Promise<OpenRouterVideo[]>
     return m;
   }));
   return verified.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);
+}
+export type MediaDiscoveryStatus = 'verified'|'review-required'|'unavailable'|'different-workflow';
+export type MediaDiscoveryModel = {
+  id:string;name:string;description:string;provider:string;features:string[];
+  status:MediaDiscoveryStatus;statusDetail:string;canEnable:boolean;
+};
+function modalityTypes(row:CatalogRow) {
+  const typed=Array.isArray(row.input_modalities)?row.input_modalities.map(object).map(v=>v.type).filter((x):x is string=>typeof x==='string'):[];
+  return typed.length?typed:strings(object(row.architecture).input_modalities);
+}
+/** Discovery never expands a paid allowlist. Only an exact, reviewed model/provider
+ * pair with a current supported price may be enabled. Unknown metadata stays
+ * visible for administrators, but no inference request can target it. */
+export async function openRouterAdminCatalog(userId:string,mode:CatalogMode):Promise<MediaDiscoveryModel[]> {
+  const discovered=await discoverMedia(userId,mode);
+  const verified=mode==='image'?await openRouterImages(userId,discovered):await openRouterVideos(userId,discovered);
+  const byId=new Map<string,MediaBase>();
+  for(const model of verified)byId.set(model.id,model);
+  const reviewed=mode==='image'?IMAGE_PROVIDERS:VIDEO_PROVIDERS;
+  return discovered.map(row=>{
+    const id=String(row.id),match=byId.get(id);
+    const inputs=modalityTypes(row),required=strings(row.required_input_modalities);
+    const different=required.some(input=>input!=='text')||(inputs.length>0&&!inputs.includes('text'));
+    const features=mode==='image'?strings(object(object(row.supported_parameters).resolution).values):
+      [...strings(row.supported_resolutions),...integers(row.supported_durations).map(n=>n+'s')];
+    const status:MediaDiscoveryStatus=match?'verified':Object.hasOwn(reviewed,id)?'unavailable':different?'different-workflow':'review-required';
+    const statusDetail=match?'Current fixed-unit price and pinned provider verified. Model allowlist is separate from paid launch.':
+      status==='unavailable'?'Previously reviewed model; current provider, parameters or price could not be verified. Generation remains blocked.':
+      status==='different-workflow'?'This model requires a different input workflow (e.g. an image, audio or video). Not supported by the current prompt-only generation flow.':
+      'Discovered from the official OpenRouter catalogue. Request parameters and billing SKU mapping require review before generation.';
+    return {id,name:String(row.name??id),description:String(row.description??''),provider:match?'OpenRouter / '+match.provider:'OpenRouter',features,status,statusDetail,canEnable:!!match};
+  }).sort((a,b)=>Number(b.canEnable)-Number(a.canEnable)||a.name.localeCompare(b.name));
 }
 export async function mediaChargePolicy(config:Record<string,unknown>):Promise<ChargePolicy> {
   if(!isOpenRouterMedia(config)) throw new HttpError(503,'OpenRouter media is not configured');

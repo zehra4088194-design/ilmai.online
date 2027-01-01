@@ -39,7 +39,7 @@ export async function generateOpenRouterImage(userId:string,isAdmin:boolean,conf
   if(body.count!==1)throw new HttpError(400,'OpenRouter currently supports one image per request');
   const modelId=body.model??String(config.default_model??'');
   if(!allowedMediaModel(modelId,config))throw new HttpError(403,'This OpenRouter image model is not enabled');
-  const model=(await openRouterImages(userId)).find(m=>m.id===modelId);
+  const model=(await openRouterImages(userId,undefined,[modelId])).find(m=>m.id===modelId);
   if(!model)throw new HttpError(503,'Approved image model is temporarily unavailable');
   const resolution=body.resolution??imageOptions(model,'resolution')[0];
   const options:Record<string,string|undefined>={aspect_ratio:body.aspectRatio,resolution,quality:body.quality,output_format:body.outputFormat,background:body.background};
