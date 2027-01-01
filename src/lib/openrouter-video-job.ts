@@ -4,7 +4,7 @@ import { adminClient } from '@/lib/supabase/admin';
 import { HttpError, json } from '@/lib/http';
 import { assertStorageConfigured } from '@/lib/storage/b2';
 import { aiRouterFetch } from '@/lib/ai-router';
-import { allowedMediaModel, mediaChargePolicy, openRouterVideos, requireMediaQuote, type OpenRouterVideo } from './openrouter-media';
+import { allowedMediaModel, mediaChargePolicy, openRouterVideos, configuredMediaIds, requireMediaQuote, type OpenRouterVideo } from './openrouter-media';
 import { actualMediaCharge, videoUsd, type MediaQuote } from './openrouter-media-pricing';
 
 type VideoBody={requestId:string;maxCredits?:number;prompt:string;model?:string;duration?:number;aspectRatio?:string;resolution?:string;generateAudio?:boolean;firstFrameAssetId?:string};
@@ -17,7 +17,7 @@ export async function heartbeatVideo(jobId:string,userId:string) {
   return object(r.data).active===true;
 }
 export function buildVideoProviderBody(model:OpenRouterVideo,body:VideoBody,duration:number,resolution:string,ratio:string) {
-  return {model:model.id,prompt:body.prompt,duration,resolution,aspect_ratio:ratio,generate_audio:body.generateAudio??false,
+  return {model:model.id,prompt:body.prompt,duration,resolution,aspect_ratio:ratio,...(model.audio?{generate_audio:body.generateAudio??false}:{}),
     provider:{only:[model.provider],data_collection:'deny'}};
 }
 export async function submitOpenRouterVideo(userId:string,isAdmin:boolean,config:Record<string,unknown>,body:VideoBody) {
@@ -26,10 +26,10 @@ export async function submitOpenRouterVideo(userId:string,isAdmin:boolean,config
   // expiring signed image URLs complicate replay of an ambiguous async request.
   if(body.firstFrameAssetId) throw new HttpError(400,'OpenRouter video reference inputs are not enabled in this release');
   const policy=await mediaChargePolicy(config);
-  const models=(await openRouterVideos(userId)).filter(m=>allowedMediaModel(m.id,config));
+  const requested=body.model??'auto';
+  const models=(await openRouterVideos(userId,undefined,requested==='auto'?configuredMediaIds(config):[requested])).filter(m=>allowedMediaModel(m.id,config));
   const limit=Math.min(30,Number(config.max_duration_seconds??30));
   if(!Number.isSafeInteger(limit)||limit<1)throw new HttpError(503,'Video duration policy invalid');
-  const requested=body.model??'auto';
   const candidates=models.flatMap(m=>{
     if(requested!=='auto'&&requested!==m.id)return [];
     const duration=body.duration??m.durations[0], resolution=body.resolution??m.resolutions[0], ratio=body.aspectRatio??m.ratios[0];

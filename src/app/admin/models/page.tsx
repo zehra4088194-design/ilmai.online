@@ -14,7 +14,7 @@ export default async function Page() {
   } catch (e) { err = e instanceof Error ? e.message : 'Could not load text models'; }
   return (
     <>
-      <PageHead title="Models" sub="Manage OpenRouter text models, plus the live Picsart image and video catalogues. Media models can be enabled, disabled and assigned separate defaults." />
+      <PageHead title="Models" sub="Manage OpenRouter text models plus image and video catalogues from the configured provider. Only verified media models can be allowlisted." />
       <section className="space-y-3">
         <div>
           <h2 className="text-xl font-extrabold">Text models</h2>

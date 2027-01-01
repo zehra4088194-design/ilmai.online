@@ -196,7 +196,7 @@ export function VideoTool() {
         {choices.audio&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={generateAudio} onChange={(e)=>setGenerateAudio(e.target.checked)}/>Generate audio where supported</label>}
         {choices.frame&&<div className="space-y-2"><p className="text-sm font-semibold">First-frame image (optional)</p><AttachmentPicker value={frame} onChange={(items)=>setFrame(items.slice(0,1))} disabled={busy} onUploadingChange={setUploading}/><p className="text-xs text-muted-foreground">Only compatible models can use this image as the exact opening frame.</p></div>}
         <p className="text-xs text-muted-foreground">{reservation!==undefined?(previewOnly?'Estimated reservation: ':'Reserve up to ')+reservation+' credits. Actual provider usage is verified.':'No verified credit quote for these options.'}</p>
-        {!generationEnabled&&<p role="status" className="text-xs text-muted-foreground">Catalogue preview only. Paid generation is disabled.</p>}
+        {!generationEnabled&&<p role="status" className="text-xs text-muted-foreground">{previewOnly?'Admin catalogue preview: admin accounts (including FREE) cannot submit paid media requests. A non-admin paid-plan account must be used after paid launch or a designated pilot is explicitly enabled.':'Paid media generation is disabled. Model availability alone does not grant paid access.'}</p>}
         <button className="btn-primary" disabled={!generationEnabled||busy||uploading||!models.length||prompt.trim().length<3||!choices.durations.length||reservation===undefined} onClick={generate}>
           {busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{busy?'Submitting…':'Generate video'}
         </button>

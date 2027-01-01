@@ -10,6 +10,22 @@ export const IMAGE_PROVIDERS: Readonly<Record<string,string>> = {
   'qwen/qwen-image-2.1-turbo': 'alibaba',
   'bytedance-seed/seedream-5-0-lite': 'seed',
   'sourceful/riverflow-v2.5-fast': 'sourceful',
+  // Explicit provider pairs reviewed against the dedicated Images API on 2027-01-01.
+  // These are candidates only; the admin allowlist and paid launch are separate.
+  'recraft/recraft-v4.1-flash-v2': 'recraft',
+  'recraft/recraft-v4.1': 'recraft',
+  'recraft/recraft-v4.1-pro': 'recraft',
+  'recraft/recraft-v4': 'recraft',
+  'recraft/recraft-v4-pro': 'recraft',
+  'recraft/recraft-v3': 'recraft',
+  'bytedance-seed/seedream-5-0-flash': 'seed',
+  'bytedance-seed/seedream-4.5': 'seed',
+  'qwen/qwen-image-2.1-pro': 'alibaba',
+  'qwen/qwen-image-3': 'alibaba',
+  'qwen/qwen-image-3-pro': 'alibaba',
+  'sourceful/riverflow-v2.5-pro': 'sourceful',
+  'sourceful/riverflow-v2.6-pro': 'sourceful',
+  'sourceful/riverflow-v2.7-pro': 'sourceful',
 };
 export const VIDEO_PROVIDERS: Readonly<Record<string,string>> = {
   'x-ai/grok-imagine-video-1.5-lite': 'xai',
@@ -18,6 +34,12 @@ export const VIDEO_PROVIDERS: Readonly<Record<string,string>> = {
   'google/veo-3.1-lite': 'google-vertex',
   'google/veo-3.1-fast': 'google-vertex',
   'google/veo-3.1': 'google-vertex',
+  // Dedicated Video API text-to-video models with reviewed fixed output tiers.
+  'runway/gen-4.5': 'runway',
+  'minimax/hailuo-2.3': 'minimax',
+  'minimax/hailuo-3-max': 'minimax',
+  'minimax/hailuo-3': 'minimax',
+  'tbc/mischief-2': 'ambient',
 };
 const validMoney = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 function requireMoney(n: unknown) {
@@ -37,6 +59,10 @@ export function imageUsd(lines: ImagePriceLine[], count: number, references: num
     requireMoney(line.cost_usd);
     if (line.unit !== 'image' || !['output_image','input_image'].includes(line.billable)) throw new Error('Unsupported image pricing SKU');
     if (line.billable === 'input_image' && line.variant) throw new Error('Unsupported reference price variant');
+    // A generic base price must never hide an unfamiliar premium tier.
+    if (line.billable === 'output_image' && line.variant &&
+        (typeof line.variant !== 'string' || !/^(1k|1\.5k|2k|4k)$/i.test(line.variant)))
+      throw new Error('Unsupported image resolution price variant');
   }
   const output = lines.filter(l => l.billable === 'output_image');
   const selected = output.filter(l => !l.variant || l.variant.toLowerCase() === resolution?.toLowerCase());
@@ -48,7 +74,7 @@ export function imageUsd(lines: ImagePriceLine[], count: number, references: num
   return count * (unit + references * Math.max(0, ...input.map(l => l.cost_usd)));
 }
 export function videoUsd(model: string, skus: Record<string,string>, duration: number, resolution: string, audio: boolean, references: number) {
-  if (!VIDEO_PROVIDERS[model] || !Number.isSafeInteger(duration) || duration < 1 || duration > 30 || !Number.isSafeInteger(references) || references < 0 || references > 1) throw new Error('Unpriced video request');
+  if (!Object.hasOwn(VIDEO_PROVIDERS,model) || !Number.isSafeInteger(duration) || duration < 1 || duration > 30 || !Number.isSafeInteger(references) || references < 0 || references > 1) throw new Error('Unpriced video request');
   const r = resolution.toLowerCase();
   const parse = (name: string, divisor = 1) => {
     const raw = skus[name];
@@ -61,6 +87,34 @@ export function videoUsd(model: string, skus: Record<string,string>, duration: n
     if (Object.keys(skus).some(k => !/^cents_per_video_output_second_(480p|720p|1080p)$/.test(k) && k !== 'cents_per_image_input')) throw new Error('Unexpected xAI pricing SKU');
     return duration * positiveMoney(parse('cents_per_video_output_second_' + r, 100)) +
       (references ? parse('cents_per_image_input',100) * references : 0);
+  }
+  // Additional mappings are tied to exact IDs, known output resolution and
+  // reviewed SKU sets. The current flow never sends input media for these.
+  const fixedOutput = (keys:string[],selected:string,divisor=1) => {
+    if(references || Object.keys(skus).some(k=>!keys.includes(k)))throw new Error('Unexpected video pricing SKU or reference');
+    // Malformed values in any advertised known SKU fail closed.
+    for(const key of Object.keys(skus))parse(key,divisor);
+    return duration * positiveMoney(parse(selected,divisor));
+  };
+  if(model==='runway/gen-4.5'){
+    if(r!=='720p'||audio)throw new Error('Unsupported Runway option');
+    return fixedOutput(['cents_per_second_output'],'cents_per_second_output',100);
+  }
+  if(model==='minimax/hailuo-2.3'){
+    if(r!=='1080p'||audio)throw new Error('Unsupported Hailuo option');
+    return fixedOutput(['duration_seconds'],'duration_seconds');
+  }
+  if(model==='minimax/hailuo-3-max'){
+    if(!['480p','768p'].includes(r)||audio)throw new Error('Unsupported Hailuo Max option');
+    return fixedOutput(['duration_seconds','duration_seconds_480p','duration_seconds_768p'],'duration_seconds_'+r);
+  }
+  if(model==='minimax/hailuo-3'){
+    if(r!=='2k')throw new Error('Unsupported Hailuo option');
+    return fixedOutput(['duration_seconds','reference_images'],'duration_seconds');
+  }
+  if(model==='tbc/mischief-2'){
+    if(r!=='768p')throw new Error('Unsupported Mischief option');
+    return fixedOutput(['cents_per_video_output_second_768p'],'cents_per_video_output_second_768p',100);
   }
   // Veo: the current provider catalogue describes audio/resolution SKUs.
   // If a reference is present but has no explicit tariff, keep it unsupported.
