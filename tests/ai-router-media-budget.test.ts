@@ -1,6 +1,6 @@
 import {describe,it} from 'node:test';
 import assert from 'node:assert/strict';
-import {fetchOpenRouterMedia} from '../workers/ai-router/src/providers';
+import {fetchOpenRouterMedia,readOpenRouterMediaKeyHealth} from '../workers/ai-router/src/providers';
 import {DatabaseSync} from 'node:sqlite';
 import worker from '../workers/ai-router/src/index';
 import {hmacSha256} from '../workers/ai-router/src/security';
@@ -129,11 +129,47 @@ describe('signed read-only media health',()=>{
         return Response.json({data:{limit,limit_remaining:limit,limit_reset:'daily',key:'must-not-leak'}});
       };
       assert.equal((await worker.fetch(new Request('https://worker.invalid'+path),env)).status,401);
-      assert.deepEqual(await (await signed({...env,OPENROUTER_MEDIA_API_KEY:'fixture-chat'})).json(),{ready:false});
+      assert.equal((await (await signed({...env,OPENROUTER_MEDIA_API_KEY:'fixture-chat'})).json() as any).reason,'media_key_matches_chat');
       assert.equal(called,0);
-      assert.deepEqual(await (await signed(env)).json(),{ready:true,workerLimitUsd:.1,providerLimitUsd:.1});
-      limit=null;assert.deepEqual(await (await signed(env)).json(),{ready:false,workerLimitUsd:.1,providerLimitUsd:null});
+      assert.deepEqual(await (await signed(env)).json(),{ready:true,reason:'ready',workerLimitUsd:.1,providerLimitUsd:.1,providerRemainingUsd:.1,providerReset:'daily',providerStatus:200});
+      limit=null;assert.deepEqual(await (await signed(env)).json(),{ready:false,reason:'provider_limit_missing',workerLimitUsd:.1,providerLimitUsd:null,providerRemainingUsd:null,providerReset:'daily',providerStatus:200});
       assert.equal(called,2);
+    }finally{globalThis.fetch=original}
+  });
+});
+
+describe('precise fail-closed media credential metadata',()=>{
+  it('classifies independently without returning provider text or making inference calls',async()=>{
+    const base={OPENROUTER_API_KEY:'fixture-chat',OPENROUTER_MEDIA_API_KEY:'fixture-media',OPENROUTER_MEDIA_KEY_CAP_USD:'2'} as Env;
+    const original=globalThis.fetch;
+    let paid=0,reads=0;
+    const examples:[string,number,unknown][]=[
+      ['provider_auth_failed',401,{error:'private upstream detail'}],
+      ['provider_http_error',429,{error:'private upstream detail'}],
+      ['provider_response_invalid',200,{wrong:'private upstream detail'}],
+      ['provider_management_key',200,{data:{is_management_key:true,limit:2,limit_remaining:2,limit_reset:'daily'}}],
+      ['provider_limit_missing',200,{data:{limit:null,limit_remaining:null,limit_reset:null}}],
+      ['provider_limit_above_cap',200,{data:{limit:3,limit_remaining:3,limit_reset:'daily'}}],
+      ['provider_reset_not_daily',200,{data:{limit:2,limit_remaining:2,limit_reset:'weekly'}}],
+      ['provider_remaining_invalid',200,{data:{limit:2,limit_remaining:3,limit_reset:'daily'}}],
+      ['provider_budget_exhausted',200,{data:{limit:2,limit_remaining:0,limit_reset:'daily'}}],
+    ];
+    try{
+      assert.equal((await readOpenRouterMediaKeyHealth({...base,OPENROUTER_MEDIA_API_KEY:undefined})).reason,'media_key_missing');
+      assert.equal((await readOpenRouterMediaKeyHealth({...base,OPENROUTER_MEDIA_API_KEY:'fixture-chat'})).reason,'media_key_matches_chat');
+      assert.equal((await readOpenRouterMediaKeyHealth({...base,OPENROUTER_MEDIA_KEY_CAP_USD:'bad'})).reason,'worker_cap_invalid');
+      for(const [reason,status,data] of examples){
+        globalThis.fetch=async(input,init)=>{
+          if(!String(input).endsWith('/key')){paid++;throw Error('unwanted inference')}
+          reads++;assert.equal(init?.method,'GET');return Response.json(data,{status});
+        };
+        const health=await readOpenRouterMediaKeyHealth(base);
+        assert.equal(health.ready,false);assert.equal(health.reason,reason);assert.equal(health.providerStatus,status);
+        assert.ok(!JSON.stringify(health).includes('private upstream detail'));
+        const blocked=await fetchOpenRouterMedia(base,'/images',{method:'POST',body:'{}'},1000);
+        assert.equal(blocked.status,403);
+      }
+      assert.equal(reads,examples.length*2);assert.equal(paid,0);
     }finally{globalThis.fetch=original}
   });
 });

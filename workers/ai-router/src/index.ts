@@ -1,6 +1,7 @@
 import type { Env, ModelCandidate, Provider } from './env';
 import { verifyRequest } from './security';
-import { callChatProvider, fetchOpenRouter, fetchOpenRouterMedia, routeAuto } from './providers';
+import {mediaCatalogue} from './media-catalogue';
+import { callChatProvider, fetchOpenRouter, fetchOpenRouterMedia, readOpenRouterMediaKeyHealth, routeAuto } from './providers';
 
 export { RequestGate, KeyPool } from './durable-objects';
 const MAX_BODY = 4 * 1024 * 1024;
@@ -350,15 +351,10 @@ export default {
     if (bodyText.length > MAX_BODY) return errorResponse(413, 'Request body is too large', 'payload_too_large');
     const auth = await authenticate(request, env, bodyText);
     if (!auth.ok) return auth.response;
+    if (request.method === 'GET' && url.pathname === '/providers/media-catalogue') return mediaCatalogue(request,env);
     if (request.method === 'GET' && url.pathname === '/providers/media-health') {
-      const cap=Number(env.OPENROUTER_MEDIA_KEY_CAP_USD);
-      if(!env.OPENROUTER_MEDIA_API_KEY || env.OPENROUTER_MEDIA_API_KEY===env.OPENROUTER_API_KEY || !Number.isFinite(cap)||cap<=0||cap>100)
-        return Response.json({ready:false},{headers:{'Cache-Control':'no-store'}});
-      const check=await fetchOpenRouterMedia(env,'/key',{method:'GET',redirect:'error',signal:request.signal}).catch(()=>null);
-      const body=check?.ok?await check.json().catch(()=>null) as {data?:{limit?:unknown;limit_remaining?:unknown;limit_reset?:unknown}}|null:null;
-      const data=body?.data;
-      const ready=!!data&&typeof data.limit==='number'&&Number.isFinite(data.limit)&&data.limit>0&&data.limit<=cap&&typeof data.limit_remaining==='number'&&Number.isFinite(data.limit_remaining)&&data.limit_remaining>0&&data.limit_reset==='daily';
-      return Response.json({ready,workerLimitUsd:cap,providerLimitUsd:ready?data?.limit:null},{headers:{'Cache-Control':'no-store'}});
+      const health=await readOpenRouterMediaKeyHealth(env,request.signal);
+      return Response.json(health,{headers:{'Cache-Control':'no-store'}});
     }
     if (request.method === 'GET' && url.pathname === '/providers/health') {
       const keyStates = await Promise.all(['groq','gemini'].map(async (provider) => {

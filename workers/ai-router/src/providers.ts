@@ -1,4 +1,5 @@
 import type { Env, ModelCandidate, Provider } from './env';
+import {asObject,readBoundedJson} from './media-json';
 
 export type KeyLease = { provider: 'groq'|'gemini'; slot: number; key: string };
 export type RoutedResponse = { response: Response; model: string; provider: Provider; attempts: number };
@@ -93,6 +94,41 @@ export async function fetchOpenRouter(env: Env, path: string, init: RequestInit 
   });
 }
 
+/** Safe read-only attestation for the dedicated inference key. The /key schema
+ * reports per-key USD limit and reset window, not total account balance.
+ * No value from the credential, provider label, ID, or upstream error body leaves here. */
+export type MediaKeyReason='ready'|'media_key_missing'|'media_key_matches_chat'|'worker_cap_invalid'|'provider_unreachable'|'provider_auth_failed'|'provider_http_error'|'provider_response_invalid'|'provider_management_key'|'provider_limit_missing'|'provider_limit_above_cap'|'provider_reset_not_daily'|'provider_remaining_invalid'|'provider_budget_exhausted';
+export type MediaKeyHealth={ready:boolean;reason:MediaKeyReason;workerLimitUsd:number|null;providerLimitUsd:number|null;providerRemainingUsd:number|null;providerReset:'daily'|'weekly'|'monthly'|'none'|'unknown';providerStatus:number|null};
+export async function readOpenRouterMediaKeyHealth(env:Env,signal?:AbortSignal):Promise<MediaKeyHealth>{
+  const cap=Number(env.OPENROUTER_MEDIA_KEY_CAP_USD);
+  const result:MediaKeyHealth={ready:false,reason:'media_key_missing',workerLimitUsd:Number.isFinite(cap)&&cap>0&&cap<=100?cap:null,providerLimitUsd:null,providerRemainingUsd:null,providerReset:'unknown',providerStatus:null};
+  const fail=(reason:MediaKeyReason):MediaKeyHealth=>({...result,reason});
+  if(!env.OPENROUTER_MEDIA_API_KEY)return fail('media_key_missing');
+  if(env.OPENROUTER_MEDIA_API_KEY===env.OPENROUTER_API_KEY)return fail('media_key_matches_chat');
+  if(result.workerLimitUsd===null)return fail('worker_cap_invalid');
+  const mediaEnv={...env,OPENROUTER_API_KEY:env.OPENROUTER_MEDIA_API_KEY};
+  const check=await fetchOpenRouter(mediaEnv,'/key',{method:'GET',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000)}).catch(()=>null);
+  if(!check)return fail('provider_unreachable');
+  result.providerStatus=check.status;
+  if(!check.ok){await check.body?.cancel().catch(()=>undefined);return fail(check.status===401?'provider_auth_failed':'provider_http_error')}
+  const body=asObject(await readBoundedJson(check,128*1024)),data=asObject(body.data);
+  if(!Object.keys(data).length)return fail('provider_response_invalid');
+  if(data.is_management_key===true)return fail('provider_management_key');
+  if(data.is_management_key!==undefined&&typeof data.is_management_key!=='boolean')return fail('provider_response_invalid');
+  const rawLimit=data.limit,rawRemaining=data.limit_remaining,rawReset=data.limit_reset;
+  result.providerReset=rawReset===null?'none':rawReset==='daily'||rawReset==='weekly'||rawReset==='monthly'?rawReset:'unknown';
+  if(typeof rawLimit==='number'&&Number.isFinite(rawLimit)&&rawLimit>0&&rawLimit<=1_000_000)result.providerLimitUsd=rawLimit;
+  if(typeof rawRemaining==='number'&&Number.isFinite(rawRemaining)&&rawRemaining>=0&&rawRemaining<=1_000_000)result.providerRemainingUsd=rawRemaining;
+  if(rawLimit===null||rawLimit===0)return fail('provider_limit_missing');
+  if(typeof rawLimit!=='number'||!Number.isFinite(rawLimit)||rawLimit<0)return fail('provider_response_invalid');
+  if(rawLimit>cap)return fail('provider_limit_above_cap');
+  if(result.providerReset==='unknown')return fail('provider_response_invalid');
+  if(result.providerReset!=='daily')return fail('provider_reset_not_daily');
+  if(typeof rawRemaining!=='number'||!Number.isFinite(rawRemaining)||rawRemaining<0||rawRemaining>rawLimit)return fail('provider_remaining_invalid');
+  if(rawRemaining===0)return fail('provider_budget_exhausted');
+  return {...result,ready:true,reason:'ready'};
+}
+
 /** A dedicated daily-limited key and shared conservative admission budget.
  * Provider invoices may exceed a quote; this is not a hard invoice ceiling.
  * Never fall back to the chat key. */
@@ -101,19 +137,17 @@ export async function fetchOpenRouterMedia(env: Env,path:string,init:RequestInit
     return Response.json({error:'Dedicated OpenRouter media key is not configured'},{status:503});
   const mediaEnv={...env,OPENROUTER_API_KEY:env.OPENROUTER_MEDIA_API_KEY};
   if(init.method==='POST'){
-    const cap=Number(env.OPENROUTER_MEDIA_KEY_CAP_USD);
-    if(!Number.isFinite(cap)||cap<=0||cap>100)return Response.json({error:'Approved media spend ceiling is not configured'},{status:503});
-    const response=await fetchOpenRouter(mediaEnv,'/key',{method:'GET',redirect:'error',signal:init.signal}).catch(()=>null);
-    const body=response?.ok?await response.json().catch(()=>null) as {data?:{limit?:unknown;limit_remaining?:unknown;limit_reset?:unknown}}|null:null;
-    const data=body?.data;
-    if(!data||typeof data.limit!=='number'||!Number.isFinite(data.limit)||data.limit<=0||data.limit>cap||typeof data.limit_remaining!=='number'||!Number.isFinite(data.limit_remaining)||data.limit_remaining<=0||data.limit_reset!=='daily')
-      return Response.json({error:'Media key needs an approved daily spending limit'},{status:403});
+    const health=await readOpenRouterMediaKeyHealth(env,init.signal??undefined);
+    if(!health.ready||health.providerLimitUsd===null||health.providerRemainingUsd===null){
+      if(health.reason==='worker_cap_invalid')return Response.json({error:'Approved media spend ceiling is not configured'},{status:503});
+      return Response.json({error:'Media key needs an approved daily spending limit',reason:health.reason,providerStatus:health.providerStatus},{status:403});
+    }
     // The quote is inserted by the authenticated server into the HMAC-signed
     // path (not user-supplied credits). Never pass it to the upstream provider.
     if(typeof quotedMicros!=='number'||!Number.isSafeInteger(quotedMicros)||quotedMicros<=0)
       return Response.json({error:'Verified media cost quote required'},{status:400});
-    const capMicros=Math.floor(data.limit*1e6);
-    const remaining=Math.floor(Math.min(data.limit_remaining,data.limit)*1e6);
+    const capMicros=Math.floor(health.providerLimitUsd*1e6);
+    const remaining=Math.floor(Math.min(health.providerRemainingUsd,health.providerLimitUsd)*1e6);
     if(quotedMicros>remaining)
       return Response.json({error:'Media budget exhausted'},{status:403});
     const admission=await (async()=>{
