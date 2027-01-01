@@ -6,17 +6,20 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Plus, Search, Pin, Pencil, Trash2, ShieldCheck, Menu, X, MessageCircle, Image as ImageIcon, Video, GraduationCap, FolderKanban, Library as LibraryIcon, Folder, FolderPlus, FolderInput, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Compass, ClipboardCheck, Presentation as PresentationIcon, CreditCard } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/ui/Logo';
 import { ThemeModeToggle } from '@/components/chat/ThemeModeToggle';
-import { cn, fmtNum } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { CreditGauge } from './CreditGauge';
+import type { CreditGaugeSnapshot } from '@/lib/credit-gauge';
 import type { UserFeature } from '@/lib/features';
 import { useAppearance, DEFAULT_APPEARANCE, type Appearance, useToast } from '@/components/providers';
 
 export type Conv = { id: string; title: string; model: string | null; mode: string | null; pinned: boolean; folder_id: string | null; updated_at: string };
 export type ChatFolder = { id: string; name: string; color: string; created_at: string; updated_at: string };
-export type ShellUser = { id: string; name: string; email: string; plan: string; credits: number; isAdmin: boolean; appearance?: Partial<Appearance> | null };
+export type ShellUser = { id: string; name: string; email: string; plan: string; credits: number; creditGauge?: CreditGaugeSnapshot|null; isAdmin: boolean; appearance?: Partial<Appearance> | null };
 
 type Ctx = {
   user: ShellUser;
   credits: number;
+  creditGauge: CreditGaugeSnapshot|null;
   features: UserFeature[];
   conversations: Conv[];
   folders: ChatFolder[];
@@ -40,6 +43,8 @@ export function AppShell({ user, features, announcement, banner, children }: {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const { updateAppearance, loaded: appearanceLoaded } = useAppearance();
   const [credits, setCredits] = useState(user.credits);
+  const [creditGauge,setCreditGauge]=useState<CreditGaugeSnapshot|null>(user.creditGauge??null);
+  useEffect(()=>{setCredits(user.credits);setCreditGauge(user.creditGauge??null)},[user.id,user.credits,user.creditGauge]);
   const [conversations, setConversations] = useState<Conv[]>([]);
   const [folders, setFolders] = useState<ChatFolder[]>([]);
   const pathname = usePathname();
@@ -72,6 +77,7 @@ export function AppShell({ user, features, announcement, banner, children }: {
         const account = await r.json();
         if (!controller.signal.aborted && account.id === user.id && typeof account.credits === 'number' && Number.isFinite(account.credits)) {
           setCredits(account.credits);
+          setCreditGauge(account.creditGauge??null);
           // Entitlements can change during a tab session (purchase, expiry, role change).
           // Re-run the server layout to get matching authorized feature states, not a client guess.
           if (['free', 'pro', 'elite'].includes(account.plan) && typeof account.isAdmin === 'boolean' &&
@@ -121,9 +127,9 @@ export function AppShell({ user, features, announcement, banner, children }: {
 
   const featureOn = useCallback((key: string) => features.some((f) => f.key === key && f.state === 'active'), [features]);
   const value = useMemo(() => ({
-    user, credits, features, conversations, folders, refreshFolders, refreshConversations, refreshMe,
+    user, credits, creditGauge, features, conversations, folders, refreshFolders, refreshConversations, refreshMe,
     openSidebar: () => setOpen(true), featureOn,
-  }), [user, credits, features, conversations, folders, refreshFolders, refreshConversations, refreshMe, featureOn]);
+  }), [user, credits, creditGauge, features, conversations, folders, refreshFolders, refreshConversations, refreshMe, featureOn]);
 
   return (
     <AppCtx.Provider value={value}>
@@ -187,7 +193,7 @@ function groupByDate(items: Conv[]) {
 }
 
 function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollapse?:()=>void }) {
-  const { user, credits, features, conversations, folders, refreshFolders, refreshConversations } = useApp();
+  const { user, credits, creditGauge, features, conversations, folders, refreshFolders, refreshConversations } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const [exploreExpanded, setExploreExpanded] = useState(false);
@@ -313,8 +319,7 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
           {presentationFeature&&<Link href="/tools/presentations" className={cn('grid h-9 w-9 place-items-center rounded-xl hover:bg-muted',pathname.startsWith('/tools/presentations')?'bg-accent text-primary':'text-muted-foreground')} title="Presentation Builder" aria-label="Presentation Builder"><PresentationIcon className="h-4 w-4"/></Link>}
         </nav>
         <div className="flex flex-col items-center gap-2 border-t border-border pt-3">
-          <Link href="/plans" className="grid h-9 w-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted" title="Plans and credits" aria-label="Plans and credits"><CreditCard className="h-4 w-4"/></Link>
-          <span className="text-center text-[9px] font-semibold leading-tight text-muted-foreground" title={user.isAdmin ? 'Unlimited credits' : credits.toLocaleString() + ' credits remaining'}>{user.isAdmin ? '∞' : fmtNum(credits)}</span>
+          <CreditGauge credits={credits} gauge={creditGauge} isAdmin={user.isAdmin} compact/>
           <button type="button" onClick={onCollapse} className="grid h-9 w-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-primary" title="Expand sidebar" aria-label="Expand sidebar"><PanelLeftOpen className="h-4 w-4"/></button>
           <Link href="/settings" className="grid h-9 w-9 place-items-center rounded-full bg-muted text-xs font-bold text-primary" title={(user.name||'Account') + ' · account settings'} aria-label="Account settings">{(user.name||user.email||'A').slice(0,1).toUpperCase()}</Link>
           {user.isAdmin&&<Link href="/admin" className="grid h-9 w-9 place-items-center rounded-xl text-primary hover:bg-muted" title="Admin panel" aria-label="Admin panel"><ShieldCheck className="h-4 w-4"/></Link>}
@@ -496,9 +501,10 @@ function Sidebar({ collapsed=false, onCollapse }: { collapsed?:boolean; onCollap
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-bold text-primary">{(user.name || user.email || 'A').slice(0, 1).toUpperCase()}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-semibold leading-tight text-foreground">{user.name || 'Account'}</span>
-              <span className="mt-1 block truncate text-[11px] leading-tight text-muted-foreground">{user.isAdmin?'Unlimited credits':credits.toLocaleString()+' credits remaining'}</span>
+
             </span>
           </Link>
+          <CreditGauge credits={credits} gauge={creditGauge} isAdmin={user.isAdmin} compact/>
           {user.isAdmin && <Link href="/admin" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-primary hover:bg-muted" title="Admin panel" aria-label="Admin panel"><ShieldCheck className="h-4 w-4"/></Link>}
           <button type="button" onClick={onCollapse} className="hidden h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary lg:grid" title="Collapse sidebar" aria-label="Collapse sidebar"><PanelLeftClose className="h-4 w-4"/></button>
         </div>
