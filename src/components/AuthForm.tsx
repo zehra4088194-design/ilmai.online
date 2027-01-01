@@ -176,6 +176,7 @@ export function AuthForm({ mode, signupsEnabled = true }: { mode: 'login' | 'sig
             {isTurnstileEnabled && <TurnstileCaptcha action={isSignup ? 'signup' : 'login'} onToken={setCaptchaToken} resetNonce={captchaResetNonce} />}
             {err && <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{err}</p>}
             <button className="btn-primary w-full !py-3" disabled={!!busy || (isTurnstileEnabled && !captchaToken)}>{busy === 'email' && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />}{isSignup ? 'Create account' : 'Sign in'}</button>
+            {!isSignup&&<Link className="btn-outline w-full !py-3" href={`/login/code?next=${encodeURIComponent(next)}`}>Sign in with email code</Link>}
             <div className="relative py-1 text-center text-xs text-muted-foreground"><span className="relative z-10 bg-card px-3">or</span><div className="absolute inset-x-0 top-1/2 h-px bg-border" /></div>
             <button type="button" onClick={google} className="btn-outline w-full !py-3" disabled={!!busy || (isTurnstileEnabled && !captchaToken)}>
               {busy === 'google' && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />}
