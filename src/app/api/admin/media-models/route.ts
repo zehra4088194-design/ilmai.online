@@ -6,6 +6,7 @@ import { requireAdminApi } from '@/lib/auth';
 import { adminClient } from '@/lib/supabase/admin';
 import { isOpenRouterMedia, openRouterImages, openRouterVideos, openRouterAdminCatalog, allowedMediaModel, type MediaDiscoveryModel } from '@/lib/openrouter-media';
 import { getPicsartModels, type PicsartMode } from '@/lib/picsart-models';
+import { readMediaHealth } from '@/lib/media-diagnostics';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,11 +42,12 @@ export const GET = handle(async (req: NextRequest) => {
   const force = req.nextUrl.searchParams.get('refresh') === '1';
   const configs=await readConfigs();
   const imageConfig=configs.get(FEATURE_KEY.image)??{},videoConfig=configs.get(FEATURE_KEY.video)??{};
-  const [imageModels,videoModels,orImages,orVideos]=await Promise.all([
+  const [imageModels,videoModels,orImages,orVideos,mediaHealth]=await Promise.all([
     isOpenRouterMedia(imageConfig)?Promise.resolve([]):getPicsartModels('image','admin-media-catalog',force),
     isOpenRouterMedia(videoConfig)?Promise.resolve([]):getPicsartModels('video','admin-media-catalog',force),
     isOpenRouterMedia(imageConfig)?openRouterAdminCatalog('admin-media-catalog','image'):Promise.resolve([]),
     isOpenRouterMedia(videoConfig)?openRouterAdminCatalog('admin-media-catalog','video'):Promise.resolve([]),
+    isOpenRouterMedia(imageConfig)||isOpenRouterMedia(videoConfig)?readMediaHealth('admin-media-health'):Promise.resolve(null),
   ]);
   function shapeOR(models:MediaDiscoveryModel[], config:Record<string,unknown>){
     return models.map(m=>{
@@ -77,6 +79,7 @@ export const GET = handle(async (req: NextRequest) => {
     image: isOpenRouterMedia(imageConfig)?shapeOR(orImages,imageConfig):shape('image', imageModels),
     video: isOpenRouterMedia(videoConfig)?shapeOR(orVideos,videoConfig):shape('video', videoModels),
     providers:{image:isOpenRouterMedia(imageConfig)?'openrouter':'picsart',video:isOpenRouterMedia(videoConfig)?'openrouter':'picsart'},
+    mediaHealth,
     refreshedAt: new Date().toISOString(),
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 });

@@ -20,7 +20,7 @@ type MediaAdminModel = {
   configuredAllowed?:boolean;
   statusDetail?:string;
 };
-type CatalogResponse = { image: MediaAdminModel[]; video: MediaAdminModel[]; refreshedAt: string; providers?:Record<MediaMode,string> };
+type CatalogResponse = { image: MediaAdminModel[]; video: MediaAdminModel[]; refreshedAt: string; providers?:Record<MediaMode,string>; mediaHealth?:{status:'ready'|'not-ready'|'unreachable';workerLimitUsd:number|null;providerLimitUsd:number|null}|null };
 
 export function MediaModelsAdmin() {
   const [mode, setMode] = useState<MediaMode>('image');
@@ -121,6 +121,13 @@ export function MediaModelsAdmin() {
           Refresh catalogue
         </button>
       </div>
+
+      {catalog.mediaHealth && (
+        <div className="card space-y-1 p-3 text-sm">
+          <p className="font-semibold">Dedicated OpenRouter media key: {catalog.mediaHealth.status==='ready'?'Daily budget verified':catalog.mediaHealth.status==='not-ready'?'Not ready':'Health check unavailable'}</p>
+          <p className="text-muted-foreground">{catalog.mediaHealth.status==='ready'?'Verified daily cap: $'+catalog.mediaHealth.providerLimitUsd+'; Worker cap: $'+catalog.mediaHealth.workerLimitUsd+'. This is not a generation test.':'Check that the separate media key has a positive daily reset limit no greater than the Worker cap, available balance, and valid credentials. No paid request was sent.'}</p>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <button className={mode === 'image' ? 'btn-primary' : 'btn-outline'} onClick={() => setMode('image')}>
