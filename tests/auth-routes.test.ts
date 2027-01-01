@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const { createClient, exchange, verify, getUser } = vi.hoisted(() => ({
-  createClient: vi.fn(), exchange: vi.fn(), verify: vi.fn(), getUser: vi.fn(),
+const { createClient, exchange, verify, getUser, requested, mark, clear } = vi.hoisted(() => ({
+  createClient: vi.fn(), exchange: vi.fn(), verify: vi.fn(), getUser: vi.fn(), requested:vi.fn(), mark:vi.fn(), clear:vi.fn(),
 }));
 vi.mock('@/lib/supabase/server', () => ({ createClient }));
+vi.mock('@/lib/password-recovery',()=>({hasRecoveryRequest:requested,markVerifiedRecovery:mark,clearRecoveryRequest:clear}));
 
 import { GET as callback } from '../src/app/auth/callback/route';
 import { GET as confirm } from '../src/app/auth/confirm/route';
@@ -15,8 +16,9 @@ const destination = (response: Response) => new URL(response.headers.get('locati
 beforeEach(() => {
   vi.resetAllMocks();
   createClient.mockResolvedValue({ auth: { exchangeCodeForSession: exchange, verifyOtp: verify, getUser } });
-  exchange.mockResolvedValue({ error: null });
-  verify.mockResolvedValue({ error: null });
+  exchange.mockResolvedValue({ error: null, data:{session:{},redirectType:null} });
+  requested.mockResolvedValue(true); mark.mockResolvedValue(true);
+  verify.mockResolvedValue({ error: null, data:{session:{},user:{id:'verified-user'}} });
   getUser.mockResolvedValue({ data: { user: { id: 'verified-user' } }, error: null });
 });
 
@@ -61,6 +63,17 @@ describe('PKCE callback', () => {
     expect(destination(response).searchParams.get('error')).toBe('recovery');
   });
 
+  it('accepts a same-browser recovery exchange only with server request proof and recovery redirect type', async()=>{
+    exchange.mockResolvedValue({error:null,data:{session:{},redirectType:'recovery'}});
+    expect(destination(await callback(request('/auth/callback?code=ok&next=%2Freset-password'))).pathname).toBe('/reset-password');
+    expect(mark).toHaveBeenCalledWith({},'verified-user');
+  });
+  it.each([[false,'recovery'],[true,null]])('rejects unbound or non-recovery exchange',async (bound,type)=>{
+    requested.mockResolvedValue(bound);
+    exchange.mockResolvedValue({error:null,data:{session:{},redirectType:type}});
+    expect(destination(await callback(request('/auth/callback?code=ok&next=%2Freset-password'))).pathname).toBe('/forgot-password');
+    expect(mark).not.toHaveBeenCalled();
+  });
   it('handles client creation failures without leaking details', async () => {
     createClient.mockRejectedValue(new Error('internal configuration'));
     const response = await callback(request('/auth/callback?code=ok'));

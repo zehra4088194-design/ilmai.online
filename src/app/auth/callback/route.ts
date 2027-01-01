@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { clearRecoveryRequest, hasRecoveryRequest, markVerifiedRecovery } from '@/lib/password-recovery';
 import { authAppOrigin, safeAuthRedirect } from '@/lib/auth-redirect';
 
 export async function GET(req: NextRequest) {
@@ -16,10 +17,17 @@ export async function GET(req: NextRequest) {
     const code = searchParams.get('code');
     if (code && !searchParams.has('error')) {
       const supabase = await createClient();
-      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      const isRecovery = next === '/reset-password';
+      // A caller-supplied next or a normal login code is not a recovery credential.
+      const requestedRecovery = isRecovery && await hasRecoveryRequest();
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+      if (isRecovery) await clearRecoveryRequest();
       if (!error) {
         const { data: { user }, error: userError } = await supabase.auth.getUser();
-        if (user && !userError) destination = next;
+        if (user && !userError) {
+          if (!isRecovery) destination = next;
+          else if (requestedRecovery && 'redirectType' in data && data.redirectType === 'recovery' && await markVerifiedRecovery(data.session,user.id)) destination = next;
+        }
       }
     }
   } catch {
