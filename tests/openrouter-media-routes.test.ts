@@ -64,6 +64,21 @@ describe('Guarded media routes with provider/wallet mocked',()=>{
     for(const maxCredits of [undefined,174])await expect(generateOpenRouterImage(uid,false,config,{...iBody,maxCredits})).rejects.toMatchObject({status:409});
     expect(io.reserve).not.toHaveBeenCalled();expect(io.fetch).not.toHaveBeenCalled();
   });
+  it('classifies a definite image key-limit rejection, records only safe evidence and releases once',async()=>{
+    io.fetch.mockResolvedValue(new Response(JSON.stringify({error:'Media key needs an approved daily spending limit',extra:'secret-fixture'}),{status:403}));
+    await expect(generateOpenRouterImage(uid,false,config,iBody)).rejects.toMatchObject({status:403,code:'media_key_daily_limit_unverified'});
+    expect(io.record).toHaveBeenCalledWith(expect.objectContaining({result:expect.objectContaining({mediaStatus:'rejected',reason:'media_key_daily_limit_unverified',providerStatus:403})}));
+    expect(JSON.stringify(io.record.mock.calls)).not.toContain('secret-fixture');
+    expect(io.release).toHaveBeenCalledTimes(1);
+    expect(io.asset).not.toHaveBeenCalled();
+  });
+  it('never releases an ambiguous 409 image request',async()=>{
+    io.fetch.mockResolvedValue(new Response('{}',{status:409}));
+    await expect(generateOpenRouterImage(uid,false,config,iBody)).rejects.toMatchObject({status:503,code:'media_reconcile'});
+    expect(io.record).toHaveBeenCalledWith(expect.objectContaining({result:expect.objectContaining({mediaStatus:'reconciliation_required',providerStatus:409})}));
+    expect(io.release).not.toHaveBeenCalled();
+    expect(io.fetch).toHaveBeenCalledTimes(1);
+  });
   it('keeps ambiguous paid results out of the Library and preserves reconciliation evidence',async()=>{
     io.fetch.mockResolvedValue(new Response(JSON.stringify({id:'fixture-image',data:[{b64_json:'bad'}]})));
     await expect(generateOpenRouterImage(uid,false,config,iBody)).rejects.toMatchObject({status:503});

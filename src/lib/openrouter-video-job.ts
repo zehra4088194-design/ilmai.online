@@ -4,6 +4,7 @@ import { adminClient } from '@/lib/supabase/admin';
 import { HttpError, json } from '@/lib/http';
 import { assertStorageConfigured } from '@/lib/storage/b2';
 import { aiRouterFetch } from '@/lib/ai-router';
+import { mediaRejection } from './media-diagnostics';
 import { allowedMediaModel, mediaChargePolicy, openRouterVideos, configuredMediaIds, requireMediaQuote, type OpenRouterVideo } from './openrouter-media';
 import { actualMediaCharge, videoUsd, type MediaQuote } from './openrouter-media-pricing';
 
@@ -78,9 +79,11 @@ export async function submitPendingVideo(job:Record<string,unknown>,userId:strin
   if(!response.ok) {
     // 409 and 5xx may hide accepted jobs: leave the protected hold in place.
     if(initial&&[400,401,402,403,404,413,422,429].includes(response.status)){
-      const failed=await db.rpc('fail_video_job',{p_job:id,p_user:userId,p_status:'failed',p_error:'OpenRouter submission rejected ('+response.status+')'});
+      const rejection=await mediaRejection(response,'video');
+      console.warn('[openrouter-media-rejected]',{id,kind:'video',providerStatus:rejection.status,reason:rejection.code});
+      const failed=await db.rpc('fail_video_job',{p_job:id,p_user:userId,p_status:'failed',p_error:rejection.code+' ('+rejection.status+')'});
       if(failed.error)throw failed.error;
-      throw new HttpError(502,'OpenRouter video request rejected');
+      throw rejection.error;
     }
     return json({job,status:'queued',duplicate:true},{status:202,headers:{'Cache-Control':'private, no-store'}});
   }

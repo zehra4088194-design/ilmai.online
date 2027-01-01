@@ -8,6 +8,7 @@ import { reserveGeneration, releaseGeneration } from '@/lib/generations';
 import { allowedMediaModel, imageOptions, safeRange, openRouterImages, mediaChargePolicy, providerPolicy, requireMediaQuote } from './openrouter-media';
 import { actualMediaCharge, imageUsd } from './openrouter-media-pricing';
 import { aiRouterFetch } from './ai-router';
+import { mediaRejection } from './media-diagnostics';
 
 type ImageBody={requestId:string;maxCredits?:number;prompt:string;negativePrompt?:string;model?:string;aspectRatio?:string;resolution?:string;quality?:string;outputFormat?:string;background?:string;count:number;referenceAssetIds:string[]};
 const object=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
@@ -77,9 +78,16 @@ export async function generateOpenRouterImage(userId:string,isAdmin:boolean,conf
   try{response=await aiRouterFetch({userId,path:'/v1/images?ilm_media_quote_micros='+Math.ceil(quote.maxUsd*1e6-1e-8),method:'POST',body:input,signal:AbortSignal.timeout(180000)})}
   catch{await mark({mediaStatus:'reconciliation_required',reason:'submit_unknown'});throw new HttpError(503,'Image provider result is uncertain; do not retry this request. Contact support.')}
   if(!response.ok){
-    if(response.status>=400&&response.status<500){await releaseGeneration(id,userId)}
-    else await mark({mediaStatus:'reconciliation_required',reason:'submit_unknown',providerStatus:response.status});
-    throw new HttpError(502,'OpenRouter image generation unavailable');
+    if([400,401,402,403,404,405,413,415,422,429].includes(response.status)){
+      const rejection=await mediaRejection(response,'image');
+      console.warn('[openrouter-media-rejected]',{id,kind:'image',providerStatus:rejection.status,reason:rejection.code});
+      try{await mark({mediaStatus:'rejected',reason:rejection.code,providerStatus:rejection.status})}
+      finally{await releaseGeneration(id,userId)}
+      throw rejection.error;
+    }
+    await mark({mediaStatus:'reconciliation_required',reason:'submit_unknown',providerStatus:response.status});
+    console.warn('[openrouter-media-uncertain]',{id,kind:'image',providerStatus:response.status});
+    throw new HttpError(503,'Image provider result is uncertain; do not retry this request. Contact support.','media_reconcile');
   }
   try{
     const result=await boundedJson(response,28*1024*1024);
