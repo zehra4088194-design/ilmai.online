@@ -30,7 +30,7 @@ export async function middleware(req: NextRequest) {
     to.searchParams.set('next', path);
     return NextResponse.redirect(to);
   }
-  if (!error && user && (path === '/' || path === '/login' || path === '/signup')) {
+  if (!error && user && (path === '/' || path === '/login' || path === '/login/code' || path === '/signup')) {
     const to = req.nextUrl.clone();
     to.pathname = '/chat';
     to.search = '';
