@@ -22,6 +22,13 @@ beforeEach(()=>{
  io.flags.mockResolvedValue({data:[{key:'image_generation',config:{media_provider:'openrouter',openrouter_allowed_models:[image,unknown]}},{key:'video_generation',config:{media_provider:'openrouter',openrouter_allowed_models:[video]}}],error:null});
  io.fetch.mockImplementation(async({path,method}:{path:string;method:string})=>{
   expect(method).toBe('GET');
+  if(path.startsWith('/providers/media-catalogue?')){
+    const mode=new URL('https://worker.invalid'+path).searchParams.get('mode');
+    if(mode==='image')return response({data:[row(image),row(unknown),row(stale),row(editing,{architecture:{input_modalities:['image']}}),row(image),row('../unsafe')],endpoints:{[image]:endpoint('recraft',[{billable:'output_image',unit:'image',cost_usd:.007}]),[stale]:endpoint('recraft',[{billable:'output_image',unit:'token',cost_usd:.001}])}});
+    if(mode==='video')return response({data:[vod(video,{cents_per_second_output:'12'}),vod(videoUnknown,{video_tokens:'0.000007'}),vod(videoEdit,{cents_per_megapixel_second_precise:'3.5'},{required_input_modalities:['video']})],endpoints:{[video]:{data:{endpoints:[{tag:'runway'}]}}}});
+  }
+  if(path==='/providers/media-health')return response({ready:false,reason:'provider_auth_failed',providerStatus:401,workerLimitUsd:2,providerLimitUsd:null,providerRemainingUsd:null,providerReset:'unknown'});
+
   if(path==='/v1/images/models')return response({data:[row(image),row(unknown),row(stale),row(editing,{architecture:{input_modalities:['image']}}),row(image),row('../unsafe')]});
   if(path==='/v1/images/models/'+image+'/endpoints')return response(endpoint('recraft',[{billable:'output_image',unit:'image',cost_usd:.007}]));
   if(path==='/v1/images/models/'+stale+'/endpoints')return response(endpoint('recraft',[{billable:'output_image',unit:'token',cost_usd:.001}]));
@@ -38,7 +45,7 @@ describe('read-only complete media discovery and explicit paid candidates',()=>{
    expect(rows.find(m=>m.id===stale)).toMatchObject({canEnable:false,status:'unavailable'});
    expect(rows.find(m=>m.id===unknown)).toMatchObject({canEnable:false,status:'review-required'});
    expect(rows.find(m=>m.id===editing)).toMatchObject({canEnable:false,status:'different-workflow'});
-   expect(io.fetch.mock.calls.map(([request])=>request.path)).toEqual(['/v1/images/models','/v1/images/models/'+image+'/endpoints','/v1/images/models/'+stale+'/endpoints']);
+   expect(io.fetch).toHaveBeenCalledTimes(1);expect(io.fetch.mock.calls[0]![0].path).toContain('/providers/media-catalogue?mode=image');
  });
  it('keeps the full video catalogue but only returns reviewed candidates to the paid route',async()=>{
    const rows=await openRouterAdminCatalog('admin','video');
@@ -69,5 +76,15 @@ describe('read-only complete media discovery and explicit paid candidates',()=>{
    expect((await PATCH(request({action:'set-enabled',mode:'image',modelId:unknown,enabled:false}))).status).toBe(200);
    expect(io.fetch).not.toHaveBeenCalled();
    expect(io.update).toHaveBeenCalledWith(expect.objectContaining({config:{media_provider:'openrouter',openrouter_allowed_models:[],disabled_models:[]}}));
+ });
+ it('returns independent health and other mode when one catalogue is rate-limited',async()=>{
+   const previous=io.fetch.getMockImplementation()!;
+   io.fetch.mockImplementation(async (arg:{path:string;method:string})=>arg.path.startsWith('/providers/media-catalogue?mode=image')?response({error:'rate limited'},429):previous(arg));
+   const result=await GET(new NextRequest('https://ilmai.online/api/admin/media-models'));
+   expect(result.status).toBe(200);const body=await result.json();
+   expect(body.catalogueStatus).toEqual({image:'rate-limited',video:'available'});
+   expect(body.image).toEqual([]);expect(body.video).toHaveLength(3);
+   expect(body.mediaHealth).toMatchObject({status:'not-ready',reason:'provider_auth_failed',providerStatus:401});
+   expect(io.update).not.toHaveBeenCalled();
  });
 });

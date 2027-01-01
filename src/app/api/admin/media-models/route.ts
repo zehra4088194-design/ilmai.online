@@ -42,13 +42,22 @@ export const GET = handle(async (req: NextRequest) => {
   const force = req.nextUrl.searchParams.get('refresh') === '1';
   const configs=await readConfigs();
   const imageConfig=configs.get(FEATURE_KEY.image)??{},videoConfig=configs.get(FEATURE_KEY.video)??{};
-  const [imageModels,videoModels,orImages,orVideos,mediaHealth]=await Promise.all([
+  // A provider catalogue error (including a rate gate) must never hide the
+  // separately authenticated read-only media key diagnostic.
+  const [im,vm,oi,ov,health]=await Promise.allSettled([
     isOpenRouterMedia(imageConfig)?Promise.resolve([]):getPicsartModels('image','admin-media-catalog',force),
     isOpenRouterMedia(videoConfig)?Promise.resolve([]):getPicsartModels('video','admin-media-catalog',force),
     isOpenRouterMedia(imageConfig)?openRouterAdminCatalog('admin-media-catalog','image'):Promise.resolve([]),
     isOpenRouterMedia(videoConfig)?openRouterAdminCatalog('admin-media-catalog','video'):Promise.resolve([]),
     isOpenRouterMedia(imageConfig)||isOpenRouterMedia(videoConfig)?readMediaHealth('admin-media-health'):Promise.resolve(null),
-  ]);
+  ] as const);
+  const value=<T>(result:PromiseSettledResult<T>,fallback:T):T=>result.status==='fulfilled'?result.value:fallback;
+  const imageModels=value(im,[]),videoModels=value(vm,[]),orImages=value(oi,[]),orVideos=value(ov,[]),mediaHealth=value(health,null);
+  function catalogStatus(result:PromiseSettledResult<unknown>){
+    if(result.status==='fulfilled')return 'available';
+    return result.reason instanceof HttpError&&result.reason.status===429?'rate-limited':'unavailable';
+  }
+  const catalogueStatus={image:catalogStatus(isOpenRouterMedia(imageConfig)?oi:im),video:catalogStatus(isOpenRouterMedia(videoConfig)?ov:vm)};
   function shapeOR(models:MediaDiscoveryModel[], config:Record<string,unknown>){
     return models.map(m=>{
       const configuredAllowed=allowedMediaModel(m.id,config);
@@ -80,6 +89,7 @@ export const GET = handle(async (req: NextRequest) => {
     video: isOpenRouterMedia(videoConfig)?shapeOR(orVideos,videoConfig):shape('video', videoModels),
     providers:{image:isOpenRouterMedia(imageConfig)?'openrouter':'picsart',video:isOpenRouterMedia(videoConfig)?'openrouter':'picsart'},
     mediaHealth,
+    catalogueStatus,
     refreshedAt: new Date().toISOString(),
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 });

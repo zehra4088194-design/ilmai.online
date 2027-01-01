@@ -35,15 +35,23 @@ export async function mediaRejection(response:Response, kind:'image'|'video') {
   return {status,code,error:new HttpError(http,message,code)};
 }
 
-export type MediaHealth={status:'ready'|'not-ready'|'unreachable',workerLimitUsd:number|null,providerLimitUsd:number|null};
+export const MEDIA_HEALTH_REASONS=['ready','media_key_missing','media_key_matches_chat','worker_cap_invalid','provider_unreachable','provider_auth_failed','provider_http_error','provider_response_invalid','provider_management_key','provider_limit_missing','provider_limit_above_cap','provider_reset_not_daily','provider_remaining_invalid','provider_budget_exhausted','health_unreachable','diagnostic_unavailable'] as const;
+export type MediaHealthReason=typeof MEDIA_HEALTH_REASONS[number];
+export type MediaHealth={status:'ready'|'not-ready'|'unreachable';reason:MediaHealthReason;workerLimitUsd:number|null;providerLimitUsd:number|null;providerRemainingUsd:number|null;providerReset:'daily'|'weekly'|'monthly'|'none'|'unknown';providerStatus:number|null};
 export async function readMediaHealth(userId:string):Promise<MediaHealth>{
-  const fallback={status:'unreachable',workerLimitUsd:null,providerLimitUsd:null} as const;
+  const fallback:MediaHealth={status:'unreachable',reason:'health_unreachable',workerLimitUsd:null,providerLimitUsd:null,providerRemainingUsd:null,providerReset:'unknown',providerStatus:null};
   try{
-    const r=await aiRouterFetch({userId,path:'/providers/media-health',method:'GET',signal:AbortSignal.timeout(10000)});
+    const r=await aiRouterFetch({userId,path:'/providers/media-health',method:'GET',signal:AbortSignal.timeout(12000)});
     if(!r.ok)return fallback;
     const d=await r.json();
-    const cap=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=100?v:null;
-    const workerLimitUsd=cap(d?.workerLimitUsd),providerLimitUsd=cap(d?.providerLimitUsd);
-    return {status:d?.ready===true&&workerLimitUsd!==null&&providerLimitUsd!==null&&providerLimitUsd<=workerLimitUsd?'ready':'not-ready',workerLimitUsd,providerLimitUsd};
+    const positive=(v:unknown,max:number)=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=max?v:null;
+    const workerLimitUsd=positive(d?.workerLimitUsd,100),providerLimitUsd=positive(d?.providerLimitUsd,1_000_000);
+    const providerRemainingUsd=typeof d?.providerRemainingUsd==='number'&&Number.isFinite(d.providerRemainingUsd)&&d.providerRemainingUsd>=0&&d.providerRemainingUsd<=1_000_000?d.providerRemainingUsd:null;
+    const providerReset=d?.providerReset==='daily'||d?.providerReset==='weekly'||d?.providerReset==='monthly'||d?.providerReset==='none'?d.providerReset:'unknown';
+    const providerStatus=Number.isInteger(d?.providerStatus)&&d.providerStatus>=100&&d.providerStatus<=599?d.providerStatus:null;
+    const declared=MEDIA_HEALTH_REASONS.find(v=>v===d?.reason);
+    const legacy=d?.reason===undefined;
+    const ready=d?.ready===true&&workerLimitUsd!==null&&providerLimitUsd!==null&&providerLimitUsd<=workerLimitUsd&&(legacy||(declared==='ready'&&providerReset==='daily'&&providerRemainingUsd!==null&&providerRemainingUsd>0&&providerRemainingUsd<=providerLimitUsd&&providerStatus===200));
+    return {status:ready?'ready':'not-ready',reason:ready?'ready':declared&&declared!=='ready'?declared:'diagnostic_unavailable',workerLimitUsd,providerLimitUsd,providerRemainingUsd,providerReset,providerStatus};
   }catch{return fallback}
 }

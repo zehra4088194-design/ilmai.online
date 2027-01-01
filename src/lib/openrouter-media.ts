@@ -35,8 +35,7 @@ type CatalogMode = 'image'|'video';
 type CatalogRow = Record<string,unknown>;
 const validCatalogId = (id:unknown): id is string => typeof id==='string' && id.length<=200 &&
   /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*(?::[A-Za-z0-9][A-Za-z0-9._-]*)?$/.test(id);
-async function discoverMedia(userId:string,mode:CatalogMode):Promise<CatalogRow[]> {
-  const data=await orMediaJson(userId,mode==='image'?'/v1/images/models':'/v1/videos/models');
+function catalogRows(data:Record<string,unknown>,mode:CatalogMode):CatalogRow[]{
   if(!Array.isArray(data.data))throw new HttpError(503,'OpenRouter '+mode+' catalogue unavailable');
   const seen=new Set<string>();
   return data.data.map(object).filter(row=>{
@@ -44,11 +43,15 @@ async function discoverMedia(userId:string,mode:CatalogMode):Promise<CatalogRow[
     seen.add(row.id);return true;
   });
 }
-export async function openRouterImages(userId:string,discovered?:CatalogRow[],onlyIds?:string[]):Promise<OpenRouterImage[]> {
+async function discoverMedia(userId:string,mode:CatalogMode):Promise<CatalogRow[]> {
+  return catalogRows(await orMediaJson(userId,mode==='image'?'/v1/images/models':'/v1/videos/models'),mode);
+}
+type EndpointMetadata=Record<string,unknown>;
+export async function openRouterImages(userId:string,discovered?:CatalogRow[],onlyIds?:string[],endpointMetadata?:EndpointMetadata):Promise<OpenRouterImage[]> {
   const available=(discovered??await discoverMedia(userId,'image')).filter(row=>typeof row.id==='string'&&Object.hasOwn(IMAGE_PROVIDERS,row.id)&&(!onlyIds||onlyIds.includes(row.id)));
   const selected=await Promise.allSettled(available.map(async row=>{
     const id=String(row.id); const provider=IMAGE_PROVIDERS[id];
-    const result=await orMediaJson(userId,'/v1/images/models/'+id+'/endpoints');
+    const result=endpointMetadata?object(endpointMetadata[id]):await orMediaJson(userId,'/v1/images/models/'+id+'/endpoints');
     const endpoint=Array.isArray(result.endpoints)?result.endpoints.map(object).find(e=>e.provider_tag===provider):undefined;
     if (!endpoint || !Array.isArray(endpoint.pricing)) throw new Error('Provider unavailable');
     const pricing=endpoint.pricing as ImagePriceLine[];
@@ -65,7 +68,7 @@ export async function openRouterImages(userId:string,discovered?:CatalogRow[],on
   }));
   return selected.flatMap(result=>result.status==='fulfilled'?[result.value]:[]);
 }
-export async function openRouterVideos(userId:string,discovered?:CatalogRow[],onlyIds?:string[]):Promise<OpenRouterVideo[]> {
+export async function openRouterVideos(userId:string,discovered?:CatalogRow[],onlyIds?:string[],endpointMetadata?:EndpointMetadata):Promise<OpenRouterVideo[]> {
   const catalog=(discovered??await discoverMedia(userId,'video')).flatMap(row=>{
     const id=String(row.id??''); if(!Object.hasOwn(VIDEO_PROVIDERS,id)||(onlyIds&&!onlyIds.includes(id)))return [];
     const durations=integers(row.supported_durations).filter(x=>x<=30);
@@ -79,7 +82,7 @@ export async function openRouterVideos(userId:string,discovered?:CatalogRow[],on
     return [{id,name:String(row.name??id),description:String(row.description??''),provider:VIDEO_PROVIDERS[id],durations,ratios,resolutions,audio,frames,skus}];
   });
   const verified=await Promise.allSettled(catalog.map(async m=>{
-    const result=await orMediaJson(userId,'/openrouter/models/'+m.id+'/endpoints');
+    const result=endpointMetadata?object(endpointMetadata[m.id]):await orMediaJson(userId,'/openrouter/models/'+m.id+'/endpoints');
     const endpoints=object(result.data).endpoints;
     if(!Array.isArray(endpoints)||endpoints.length!==1||object(endpoints[0]).tag!==m.provider)throw new Error('Representative provider cannot be verified');
     return m;
@@ -99,11 +102,21 @@ function modalityTypes(row:CatalogRow) {
  * pair with a current supported price may be enabled. Unknown metadata stays
  * visible for administrators, but no inference request can target it. */
 export async function openRouterAdminCatalog(userId:string,mode:CatalogMode):Promise<MediaDiscoveryModel[]> {
-  const discovered=await discoverMedia(userId,mode);
-  const verified=mode==='image'?await openRouterImages(userId,discovered):await openRouterVideos(userId,discovered);
+  const reviewed=mode==='image'?IMAGE_PROVIDERS:VIDEO_PROVIDERS;
+  const params=new URLSearchParams({mode,reviewed:Object.keys(reviewed).sort().join(',')});
+  let discovered:CatalogRow[],metadata:EndpointMetadata;
+  try{
+    const batch=await orMediaJson(userId,'/providers/media-catalogue?'+params,'GET',undefined,25000);
+    discovered=catalogRows(batch,mode);metadata=object(batch.endpoints);
+  }catch(error){
+    // Staged deployment compatibility: an older Worker can still return its
+    // discovery list, but never fan out or claim current review verification.
+    if(!(error instanceof HttpError)||error.status!==404)throw error;
+    discovered=await discoverMedia(userId,mode);metadata={};
+  }
+  const verified=mode==='image'?await openRouterImages(userId,discovered,undefined,metadata):await openRouterVideos(userId,discovered,undefined,metadata);
   const byId=new Map<string,MediaBase>();
   for(const model of verified)byId.set(model.id,model);
-  const reviewed=mode==='image'?IMAGE_PROVIDERS:VIDEO_PROVIDERS;
   return discovered.map(row=>{
     const id=String(row.id),match=byId.get(id);
     const inputs=modalityTypes(row),required=strings(row.required_input_modalities);

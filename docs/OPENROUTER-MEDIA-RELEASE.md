@@ -25,3 +25,9 @@ Both old generators settle the fixed credit amount, record zero USD, and do not 
 https://openrouter.ai/docs/guides/overview/multimodal/image-generation
 https://openrouter.ai/docs/api_reference/videos
 https://openrouter.ai/docs/api_reference/limits
+
+### Read-only readiness and catalogue troubleshooting
+
+Redeploy the AI Router Worker before the web build to enable signed `GET /providers/media-health` detailed reason codes and `GET /providers/media-catalogue` metadata batching. The admin Models screen displays key readiness separately even if a catalogue request is rate-limited. The image/video metadata batch bounds upstream checks to four concurrently per request and caches only projected catalogue metadata for 60 seconds; a refresh during that minute may return cached metadata. No rate gate, model allowlist, paid launch flag, wallet policy, or provider spending cap is changed. Paid submissions and allowlist updates still validate the current provider/model price independently.
+
+Key health performs only OpenRouter `GET /api/v1/key` using the dedicated inference key, reports a fixed reason plus numeric HTTP status and per-key limit/reset/remaining, and never returns credential values, key labels/IDs, upstream raw errors, or prompts. For an absent/wrong binding, authentication error, management key, non-daily or mismatched limit, or exhausted remaining amount, correct the matching authorized configuration; do not weaken the approved cap. A ready result attests the per-key daily limit, not account-wide credit balance or successful generation.

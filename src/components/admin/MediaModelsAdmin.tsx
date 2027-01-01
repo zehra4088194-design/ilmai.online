@@ -20,7 +20,26 @@ type MediaAdminModel = {
   configuredAllowed?:boolean;
   statusDetail?:string;
 };
-type CatalogResponse = { image: MediaAdminModel[]; video: MediaAdminModel[]; refreshedAt: string; providers?:Record<MediaMode,string>; mediaHealth?:{status:'ready'|'not-ready'|'unreachable';workerLimitUsd:number|null;providerLimitUsd:number|null}|null };
+type Health={status:'ready'|'not-ready'|'unreachable';reason?:string;workerLimitUsd:number|null;providerLimitUsd:number|null;providerRemainingUsd?:number|null;providerReset?:'daily'|'weekly'|'monthly'|'none'|'unknown';providerStatus?:number|null};
+type CatalogueStatus='available'|'rate-limited'|'unavailable';
+type CatalogResponse = { image: MediaAdminModel[]; video: MediaAdminModel[]; refreshedAt: string; providers?:Record<MediaMode,string>; mediaHealth?:Health|null;catalogueStatus?:Record<MediaMode,CatalogueStatus> };
+const healthDetail:Record<string,string>={
+  media_key_missing:'Dedicated media secret binding is missing in the deployed Worker.',
+  media_key_matches_chat:'Media and chat key bindings contain the same credential. Use a distinct media inference key.',
+  worker_cap_invalid:'The deployed Worker does not have a valid approved media cap.',
+  provider_unreachable:'The Worker could not reach OpenRouter’s read-only key endpoint. No inference was attempted.',
+  provider_auth_failed:'OpenRouter rejected the deployed media credential. Check the media secret binding in the deployed Worker.',
+  provider_http_error:'OpenRouter’s key-metadata endpoint returned an error. Check its reported HTTP status.',
+  provider_response_invalid:'OpenRouter did not return valid key-limit metadata. Generation remains blocked until it can be verified.',
+  provider_management_key:'The deployed credential is a management key, not an inference API key.',
+  provider_limit_missing:'The deployed key has no positive spending limit.',
+  provider_limit_above_cap:'The deployed key limit is higher than the approved Worker cap. Generation remains blocked.',
+  provider_reset_not_daily:'The deployed key’s spending limit does not reset daily.',
+  provider_remaining_invalid:'OpenRouter did not return a valid remaining amount for this key’s limit.',
+  provider_budget_exhausted:'The key’s daily limit has no remaining spend.',
+  health_unreachable:'The authenticated key health check could not reach the Worker. Check the deployed Worker and retry.',
+  diagnostic_unavailable:'The Worker did not attest the required daily limit. Redeploy the updated Worker for the detailed read-only diagnosis.',
+};
 
 export function MediaModelsAdmin() {
   const [mode, setMode] = useState<MediaMode>('image');
@@ -61,6 +80,7 @@ export function MediaModelsAdmin() {
   const enabledCount = models.filter((model) => model.enabled).length;
   const verifiedCount = models.filter(model=>model.canEnable!==false).length;
   const openRouter=catalog.providers?.[mode]==='openrouter';
+  const modeStatus=catalog.catalogueStatus?.[mode];
 
   async function setEnabled(model: MediaAdminModel, enabled: boolean) {
     if(enabled&&model.canEnable===false)return;
@@ -113,7 +133,7 @@ export function MediaModelsAdmin() {
         <div>
           <h2 className="text-xl font-extrabold">Image &amp; video models</h2>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            All models discovered from the configured provider are listed here. OpenRouter entries need a reviewed request workflow, pinned provider and verified pricing before they can be allowlisted. Allowlisting a model does not turn on paid generation.
+            Models discovered from the configured provider are listed here. OpenRouter metadata may be cached for up to one minute. OpenRouter entries need a reviewed request workflow, pinned provider and verified pricing before they can be allowlisted. Allowlisting a model does not turn on paid generation.
           </p>
         </div>
         <button className="btn-outline" onClick={() => load(true)} disabled={loading || refreshing}>
@@ -125,7 +145,15 @@ export function MediaModelsAdmin() {
       {catalog.mediaHealth && (
         <div className="card space-y-1 p-3 text-sm">
           <p className="font-semibold">Dedicated OpenRouter media key: {catalog.mediaHealth.status==='ready'?'Daily budget verified':catalog.mediaHealth.status==='not-ready'?'Not ready':'Health check unavailable'}</p>
-          <p className="text-muted-foreground">{catalog.mediaHealth.status==='ready'?'Verified daily cap: $'+catalog.mediaHealth.providerLimitUsd+'; Worker cap: $'+catalog.mediaHealth.workerLimitUsd+'. This is not a generation test.':'Check that the separate media key has a positive daily reset limit no greater than the Worker cap, available balance, and valid credentials. No paid request was sent.'}</p>
+          <p className="text-muted-foreground">{catalog.mediaHealth.status==='ready'?'Verified daily key cap and Worker ceiling. This is not a generation test.':healthDetail[catalog.mediaHealth.reason??'diagnostic_unavailable']??healthDetail.diagnostic_unavailable}</p>
+          <p className="text-xs text-muted-foreground">
+            {catalog.mediaHealth.workerLimitUsd!==null&&'Worker cap: $'+catalog.mediaHealth.workerLimitUsd+' · '}
+            {catalog.mediaHealth.providerLimitUsd!==null&&'Provider key cap: $'+catalog.mediaHealth.providerLimitUsd+' · '}
+            {catalog.mediaHealth.providerRemainingUsd!=null&&'Key remaining: $'+catalog.mediaHealth.providerRemainingUsd+' · '}
+            {catalog.mediaHealth.providerReset&&catalog.mediaHealth.providerReset!=='unknown'&&'Reset: '+catalog.mediaHealth.providerReset+' · '}
+            {catalog.mediaHealth.providerStatus!=null&&'OpenRouter key HTTP '+catalog.mediaHealth.providerStatus+' · '}
+            Read-only check. No paid request was sent; key remaining is not total account balance.
+          </p>
         </div>
       )}
 
@@ -154,7 +182,13 @@ export function MediaModelsAdmin() {
             <button className="btn-outline mt-3" onClick={() => load(true)} disabled={refreshing}>Try again</button>
           </div>
         )}
-        {!loading && !error && (
+        {!loading&&!error&&modeStatus&&modeStatus!=='available'&&(
+          <div className="rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm" role="status">
+            <p className="font-semibold">{modeStatus==='rate-limited'?'Media catalogue temporarily rate-limited':'Media catalogue temporarily unavailable'}</p>
+            <p className="mt-1 text-muted-foreground">The independent key health check is shown above. No model is considered verified by this failed catalogue request. Wait one minute and refresh; no generation was submitted.</p>
+          </div>
+        )}
+        {!loading && !error && (!modeStatus||modeStatus==='available') && (
           <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-sm">
