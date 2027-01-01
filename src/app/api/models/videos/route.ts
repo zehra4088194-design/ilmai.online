@@ -1,7 +1,7 @@
 import { handle, json } from '@/lib/http';
 import { requireUserApi } from '@/lib/auth';
 import { mediaLaunch, requireMediaFeature, mediaSubmissionConfig } from '@/lib/media-launch-policy';
-import { isOpenRouterMedia, allowedMediaModel, mediaChargePolicy, openRouterVideos } from '@/lib/openrouter-media';
+import { isOpenRouterMedia, allowedMediaModel, configuredMediaIds, mediaChargePolicy, openRouterVideos } from '@/lib/openrouter-media';
 import { mediaQuote,videoUsd } from '@/lib/openrouter-media-pricing';
 import { getVideoModels } from '@/lib/video-models';
 
@@ -14,7 +14,7 @@ export const GET = handle(async () => {
   if (isOpenRouterMedia(config)) {
     const launch=mediaLaunch(feature,isAdmin,profile.id,profile.plan);
     const policy=await mediaChargePolicy(launch.pilot?mediaSubmissionConfig(feature,isAdmin,profile.id,profile.plan):config), maxDuration=Math.min(30,Number(config.max_duration_seconds??30));
-    const models=(await openRouterVideos(profile.id)).filter(m=>launch.preview||allowedMediaModel(m.id,config));
+    const models=(await openRouterVideos(profile.id,undefined,launch.preview?undefined:configuredMediaIds(config))).filter(m=>launch.preview||allowedMediaModel(m.id,config));
     return json({models:models.flatMap(m=>{
       const estimates:Record<string,number>={};
       for(const duration of m.durations.filter(d=>d<=maxDuration)) for(const resolution of m.resolutions) for(const audio of m.audio?[false,true]:[false]){

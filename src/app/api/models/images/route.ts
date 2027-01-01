@@ -1,7 +1,7 @@
 import { handle, json } from '@/lib/http';
 import { requireUserApi } from '@/lib/auth';
 import { mediaLaunch, requireMediaFeature, mediaSubmissionConfig } from '@/lib/media-launch-policy';
-import { openRouterImages, allowedMediaModel, isOpenRouterMedia, imageOptions, imageOptionsForUser, safeRange, mediaChargePolicy } from '@/lib/openrouter-media';
+import { openRouterImages, configuredMediaIds, allowedMediaModel, isOpenRouterMedia, imageOptions, imageOptionsForUser, safeRange, mediaChargePolicy } from '@/lib/openrouter-media';
 import { imageUsd, mediaQuote } from '@/lib/openrouter-media-pricing';
 import { getImageModels, supports } from '@/lib/image-models';
 import { imagePickerParameters, picsartParamOptions, picsartParamRange } from '@/lib/picsart-models';
@@ -15,7 +15,7 @@ export const GET = handle(async () => {
   if (isOpenRouterMedia(config)) {
     const launch=mediaLaunch(feature,isAdmin,profile.id,profile.plan);
     const policy=await mediaChargePolicy(launch.pilot?mediaSubmissionConfig(feature,isAdmin,profile.id,profile.plan):config);
-    const models=(await openRouterImages(profile.id)).filter(m=>launch.preview||allowedMediaModel(m.id,config));
+    const models=(await openRouterImages(profile.id,undefined,launch.preview?undefined:configuredMediaIds(config))).filter(m=>launch.preview||allowedMediaModel(m.id,config));
     return json({models:models.flatMap(m=>{
       const resolutions=imageOptions(m,'resolution');
       const references=safeRange(m,'input_references');

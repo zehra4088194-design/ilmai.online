@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { handle, HttpError, json } from '@/lib/http';
 import { requireAdminApi } from '@/lib/auth';
 import { adminClient } from '@/lib/supabase/admin';
-import { isOpenRouterMedia, openRouterImages, openRouterVideos, allowedMediaModel } from '@/lib/openrouter-media';
+import { isOpenRouterMedia, openRouterImages, openRouterVideos, openRouterAdminCatalog, allowedMediaModel, type MediaDiscoveryModel } from '@/lib/openrouter-media';
 import { getPicsartModels, type PicsartMode } from '@/lib/picsart-models';
 
 export const dynamic = 'force-dynamic';
@@ -44,11 +44,15 @@ export const GET = handle(async (req: NextRequest) => {
   const [imageModels,videoModels,orImages,orVideos]=await Promise.all([
     isOpenRouterMedia(imageConfig)?Promise.resolve([]):getPicsartModels('image','admin-media-catalog',force),
     isOpenRouterMedia(videoConfig)?Promise.resolve([]):getPicsartModels('video','admin-media-catalog',force),
-    isOpenRouterMedia(imageConfig)?openRouterImages('admin-media-catalog'):Promise.resolve([]),
-    isOpenRouterMedia(videoConfig)?openRouterVideos('admin-media-catalog'):Promise.resolve([]),
+    isOpenRouterMedia(imageConfig)?openRouterAdminCatalog('admin-media-catalog','image'):Promise.resolve([]),
+    isOpenRouterMedia(videoConfig)?openRouterAdminCatalog('admin-media-catalog','video'):Promise.resolve([]),
   ]);
-  function shapeOR(models:typeof orImages|typeof orVideos, config:Record<string,unknown>){
-    return models.map(m=>({id:m.id,name:m.name,description:m.description,provider:'OpenRouter / '+m.provider,release:'Verified pricing',features:[],enabled:allowedMediaModel(m.id,config),isDefault:m.id===config.default_model&&allowedMediaModel(m.id,config)}));
+  function shapeOR(models:MediaDiscoveryModel[], config:Record<string,unknown>){
+    return models.map(m=>{
+      const configuredAllowed=allowedMediaModel(m.id,config);
+      return {...m,configuredAllowed,enabled:m.canEnable&&configuredAllowed,isDefault:m.canEnable&&configuredAllowed&&m.id===config.default_model,
+        release:m.status==='verified'?'Verified pricing':m.status==='unavailable'?'Verification unavailable':m.status==='different-workflow'?'Unsupported workflow':'Review required'};
+    });
   }
   function shape(mode: PicsartMode, models: typeof imageModels) {
     const config = configs.get(FEATURE_KEY[mode]) ?? {};
@@ -87,11 +91,14 @@ export const PATCH = handle(async (req: NextRequest) => {
   if (readError) throw readError;
   const config = { ...((row?.config ?? {}) as Record<string, unknown>) };
   if(isOpenRouterMedia(config)){
-    const models=mode==='image'?await openRouterImages('admin-media-admin'):await openRouterVideos('admin-media-admin');
-    if(!models.some(m=>m.id===body.modelId))throw new HttpError(404,'This model has no verified OpenRouter price');
+    const enabling=body.action==='set-default'||body.enabled;
+    if(enabling){
+      const models=mode==='image'?await openRouterImages('admin-media-admin',undefined,[body.modelId]):await openRouterVideos('admin-media-admin',undefined,[body.modelId]);
+      if(!models.some(m=>m.id===body.modelId))throw new HttpError(409,'This model is not reviewed for the current OpenRouter request and pricing contract. It cannot be enabled.','media_model_unverified');
+    }
     const allowed=new Set(Array.isArray(config.openrouter_allowed_models)?config.openrouter_allowed_models.filter((x):x is string=>typeof x==='string'):[]);
     const disabled=new Set(Array.isArray(config.disabled_models)?config.disabled_models.filter((x):x is string=>typeof x==='string'):[]);
-    if(body.action==='set-default'||body.enabled){allowed.add(body.modelId);disabled.delete(body.modelId)}else{allowed.delete(body.modelId);if(config.default_model===body.modelId)config.default_model=null}
+    if(enabling){allowed.add(body.modelId);disabled.delete(body.modelId)}else{allowed.delete(body.modelId);if(config.default_model===body.modelId)config.default_model=null}
     if(body.action==='set-default')config.default_model=body.modelId;
     config.openrouter_allowed_models=[...allowed];config.disabled_models=[...disabled];
     const result=await adminClient().from('feature_flags').update({config,updated_at:new Date().toISOString()}).eq('key',key);

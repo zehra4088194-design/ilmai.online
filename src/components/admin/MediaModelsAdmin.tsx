@@ -16,6 +16,9 @@ type MediaAdminModel = {
   features: string[];
   enabled: boolean;
   isDefault: boolean;
+  canEnable?:boolean;
+  configuredAllowed?:boolean;
+  statusDetail?:string;
 };
 type CatalogResponse = { image: MediaAdminModel[]; video: MediaAdminModel[]; refreshedAt: string; providers?:Record<MediaMode,string> };
 
@@ -56,21 +59,24 @@ export function MediaModelsAdmin() {
       model.description.toLowerCase().includes(q));
   }, [models, query]);
   const enabledCount = models.filter((model) => model.enabled).length;
+  const verifiedCount = models.filter(model=>model.canEnable!==false).length;
+  const openRouter=catalog.providers?.[mode]==='openrouter';
 
   async function setEnabled(model: MediaAdminModel, enabled: boolean) {
+    if(enabled&&model.canEnable===false)return;
     setBusyId(model.id);
     const previous = catalog;
     setCatalog((current) => ({
       ...current,
       [mode]: current[mode].map((item) => item.id === model.id
-        ? { ...item, enabled, isDefault: enabled ? item.isDefault : false }
+        ? { ...item, configuredAllowed: enabled, enabled, isDefault: enabled ? item.isDefault : false }
         : item),
     }));
     try {
       await api('/api/admin/media-models', 'PATCH', {
         action: 'set-enabled', mode, modelId: model.id, enabled,
       });
-      toast(enabled ? 'Model enabled' : 'Model disabled', 'ok');
+      toast(enabled ? 'Model allowlisted' : 'Model disabled', 'ok');
     } catch (e) {
       setCatalog(previous);
       toast(e instanceof Error ? e.message : 'Could not update model', 'err');
@@ -78,6 +84,7 @@ export function MediaModelsAdmin() {
   }
 
   async function setDefault(model: MediaAdminModel) {
+    if(model.canEnable===false)return;
     setBusyId(model.id);
     const previous = catalog;
     setCatalog((current) => ({
@@ -85,6 +92,7 @@ export function MediaModelsAdmin() {
       [mode]: current[mode].map((item) => ({
         ...item,
         enabled: item.id === model.id ? true : item.enabled,
+        configuredAllowed: item.id===model.id?true:item.configuredAllowed,
         isDefault: item.id === model.id,
       })),
     }));
@@ -105,7 +113,7 @@ export function MediaModelsAdmin() {
         <div>
           <h2 className="text-xl font-extrabold">Image &amp; video models</h2>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Media catalogue: verified pricing is required for OpenRouter models. Enable or disable models and choose defaults separately.
+            All models discovered from the configured provider are listed here. OpenRouter entries need a reviewed request workflow, pinned provider and verified pricing before they can be allowlisted. Allowlisting a model does not turn on paid generation.
           </p>
         </div>
         <button className="btn-outline" onClick={() => load(true)} disabled={loading || refreshing}>
@@ -121,7 +129,7 @@ export function MediaModelsAdmin() {
         <button className={mode === 'video' ? 'btn-primary' : 'btn-outline'} onClick={() => setMode('video')}>
           <Video className="h-4 w-4" /> Video models ({catalog.video.length})
         </button>
-        <span className="text-xs text-muted-foreground">{enabledCount} of {models.length} enabled</span>
+        <span className="text-xs text-muted-foreground">{openRouter?enabledCount+' allowlisted · '+verifiedCount+' verified · '+models.length+' discovered':enabledCount+' of '+models.length+' enabled'}</span>
       </div>
 
       <div className="card space-y-3 p-3">
@@ -149,7 +157,7 @@ export function MediaModelsAdmin() {
                     <th className="px-3">Provider</th>
                     <th className="px-3">Availability</th>
                     <th className="px-3 text-center">Default</th>
-                    <th className="px-3 text-right">Enabled</th>
+                    <th className="px-3 text-right">{openRouter?'Allowlisted':'Enabled'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -161,13 +169,13 @@ export function MediaModelsAdmin() {
                         {model.description && <p className="mt-1 max-w-xl text-xs text-muted-foreground">{model.description}</p>}
                       </td>
                       <td className="px-3 whitespace-nowrap">{model.provider}</td>
-                      <td className="px-3 capitalize">{model.release || 'Available'}</td>
+                      <td className="px-3"><p className="font-semibold">{model.release || 'Available'}</p>{model.statusDetail&&<p className="mt-1 min-w-[180px] max-w-[280px] text-xs text-muted-foreground">{model.statusDetail}</p>}</td>
                       <td className="px-3 text-center">
                         <button
                           type="button"
                           aria-label={'Set ' + model.name + ' as default'}
                           title="Set as default model"
-                          disabled={!model.enabled || busyId !== null}
+                          disabled={!model.enabled || model.canEnable===false || busyId !== null}
                           onClick={() => setDefault(model)}
                           className="rounded-lg p-2 transition hover:bg-muted disabled:cursor-not-allowed"
                         >
@@ -175,7 +183,7 @@ export function MediaModelsAdmin() {
                         </button>
                       </td>
                       <td className="px-3 text-right">
-                        <Switch checked={model.enabled} onChange={(value) => setEnabled(model, value)} label={'Enable ' + model.name} />
+                        <Switch checked={model.configuredAllowed??model.enabled} disabled={busyId!==null||(model.canEnable===false&&!model.configuredAllowed)} onChange={(value) => setEnabled(model, value)} label={'Enable ' + model.name} />
                       </td>
                     </tr>
                   ))}
@@ -183,7 +191,7 @@ export function MediaModelsAdmin() {
                 </tbody>
               </table>
             </div>
-            <p className="text-xs text-muted-foreground">Disabled models stay in this list so you can re-enable them. Reviewed models appear after refreshing the catalogue. OpenRouter models with unknown billing units are not offered.</p>
+            <p className="text-xs text-muted-foreground">Models with unreviewed pricing or unsupported workflows are shown but remain locked. A configured model that loses verification can be disabled here. Admin accounts are catalogue-preview only; they cannot submit a paid generation request. Paid public access and an authorized non-admin paid-plan test account are separate controls.</p>
           </>
         )}
       </div>
