@@ -4,6 +4,7 @@ import { featuresForUser } from '@/lib/features';
 import { getSettings } from '@/lib/settings';
 import { adminClient } from '@/lib/supabase/admin';
 import { AppShell } from '@/components/chat/AppShell';
+import { readCreditGauge } from '@/lib/credit-gauge.server';
 import type { Appearance } from '@/components/providers';
 
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if(creditResult.error) throw creditResult.error;
   const walletAvailable=Math.max(0,Number(creditResult.data?.walletBalance??0)-Number(creditResult.data?.walletReserved??0));
   const planAvailable=Math.max(0,Number(creditResult.data?.planBalance??0)-Number(creditResult.data?.planReserved??0));
-  const availableCredits=walletAvailable+planAvailable;
+  const availableCredits=creditResult.data?.frozen?0:walletAvailable+planAvailable;
+  const creditGauge=await readCreditGauge(profile.id,availableCredits,creditResult.data);
   const banner = bannerResult.data ? {
     title: bannerResult.data.title,
     altText: bannerResult.data.alt_text,
@@ -40,7 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <AppShell
-      user={{ id: profile.id, name: profile.full_name ?? '', email: profile.email ?? '', plan: profile.plan, credits: availableCredits, isAdmin, appearance: (profile.preferences?.appearance as Partial<Appearance> | undefined) ?? null }}
+      user={{ id: profile.id, name: profile.full_name ?? '', email: profile.email ?? '', plan: profile.plan, credits: availableCredits, creditGauge, isAdmin, appearance: (profile.preferences?.appearance as Partial<Appearance> | undefined) ?? null }}
       features={features}
       announcement={settings.announcement}
       banner={banner}
