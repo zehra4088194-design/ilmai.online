@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { KeyRound, Loader2, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
-import { authAppOrigin, authCallbackPath } from '@/lib/auth-redirect';
+import { recoveryAction } from '@/lib/recovery-client';
 import { finishCaptchaAttempt } from '@/lib/captcha-attempt';
 import { TurnstileCaptcha, isTurnstileEnabled } from '@/components/TurnstileCaptcha';
 
@@ -32,11 +32,9 @@ export function AccountSecurity({ accountId, email }: { accountId: string; email
         throw new Error('Please sign in again with your verified account.');
       }
       captchaSent = isTurnstileEnabled;
-      const result = await auth.resetPasswordForEmail(data.user.email, {
-        redirectTo: `${authAppOrigin(location.origin)}${authCallbackPath('/reset-password')}`,
-        ...(isTurnstileEnabled ? { captchaToken } : {}),
+      await recoveryAction({action:'request',email:data.user.email,
+        ...(isTurnstileEnabled ? {captchaToken} : {}),
       });
-      if (result.error) throw new Error('Unable to send a password change email. Please try again later.');
       succeeded = true;
       setSent(true);
       setOpen(false);
@@ -57,7 +55,7 @@ export function AccountSecurity({ accountId, email }: { accountId: string; email
     <div className="space-y-3 rounded-xl border border-border p-3">
       <div className="flex items-center gap-2"><KeyRound aria-hidden className="h-4 w-4 text-primary" /><p className="text-sm font-semibold">Change password</p></div>
       <p className="text-xs leading-relaxed text-muted-foreground">Verify your email first, then choose and confirm your new password. This changes the password for your shared Ilm AI Online and Study account, including email sign-in for Google-linked accounts.</p>
-      {sent ? <p role="status" className="rounded-lg bg-accent p-3 text-sm text-accent-foreground">Check your inbox and spam folder for the password change link. Open it in this browser to choose your new password.</p> : open ? (
+      {sent ? <p role="status" className="rounded-lg bg-accent p-3 text-sm text-accent-foreground">Check your inbox and spam folder for the password change link, or <Link href="/reset-password" className="text-primary hover:underline">enter the email code</Link> on any device.</p> : open ? (
         <form onSubmit={sendChangeLink} aria-busy={busy} className="space-y-3">
           <p className="break-all text-sm">Send to <strong>{email}</strong></p>
           {isTurnstileEnabled && <TurnstileCaptcha action="password_reset" onToken={setCaptchaToken} resetNonce={resetNonce} />}

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { clearRecoveryRequest, markVerifiedRecovery } from '@/lib/password-recovery';
 import { authAppOrigin, isAllowedOtpType, safeAuthRedirect } from '@/lib/auth-redirect';
 
 export async function GET(req: NextRequest) {
@@ -15,10 +16,16 @@ export async function GET(req: NextRequest) {
     const token_hash = searchParams.get('token_hash');
     if (token_hash && isAllowedOtpType(type) && !searchParams.has('error')) {
       const supabase = await createClient();
-      const { error } = await supabase.auth.verifyOtp({ token_hash, type });
+      const { data, error } = await supabase.auth.verifyOtp({ token_hash, type });
       if (!error) {
         const { data: { user }, error: userError } = await supabase.auth.getUser();
-        if (user && !userError) destination = next;
+        if (user && !userError) {
+          if (type !== 'recovery') destination = next;
+          else if (data.session && data.user?.id === user.id && await markVerifiedRecovery(data.session,user.id)) {
+            await clearRecoveryRequest();
+            destination = next;
+          }
+        }
       }
     }
   } catch {

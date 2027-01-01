@@ -21,7 +21,7 @@ export async function middleware(req: NextRequest) {
     },
   });
 
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user }, error } = await supabase.auth.getUser();
   const path = req.nextUrl.pathname;
 
   if (!user && PROTECTED.some((p) => path === p || path.startsWith(p + '/'))) {
@@ -30,11 +30,14 @@ export async function middleware(req: NextRequest) {
     to.searchParams.set('next', path);
     return NextResponse.redirect(to);
   }
-  if (user && (path === '/login' || path === '/signup')) {
+  if (!error && user && (path === '/' || path === '/login' || path === '/signup')) {
     const to = req.nextUrl.clone();
     to.pathname = '/chat';
     to.search = '';
-    return NextResponse.redirect(to);
+    const redirect = NextResponse.redirect(to);
+    for (const cookie of res.cookies.getAll()) redirect.cookies.set(cookie);
+    redirect.headers.set('Cache-Control', 'private, no-store');
+    return redirect;
   }
   return res;
 }
