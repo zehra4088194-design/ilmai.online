@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Film, ImagePlus, Loader2, RefreshCw, Sparkles, WandSparkles, SlidersHorizontal, CircleAlert, Volume2, VolumeX } from 'lucide-react';
 import { api } from '@/lib/client-api';
 import { useApp } from '@/components/chat/AppShell';
@@ -8,18 +8,16 @@ import { useToast } from '@/components/providers';
 import { AttachmentPicker } from '@/components/AttachmentPicker';
 import { ModelPicker, MediaChoice, RatioPicker } from './MediaStudioControls';
 import { VideoJobCard, type VideoJob } from './VideoJobCard';
+import { VideoTemplateLibrary, VideoModelCompare, VideoEstimate } from './VideoCreativeControls';
+import { FreeVideoPromptBuilder, LocalVideoBrandKit } from './VideoPromptTools';
+import { appendVideoPrompt, reuseVideoDraft, type VideoModel } from '@/lib/video-studio-workflow';
 import type { Attachment } from '@/lib/attachment-validation';
 
-type VideoModel = {
-  id:string;name:string;description:string;provider?:string;
-  supportedAspectRatios:string[];supportedDurations:number[];supportedResolutions:string[];
-  supportedFrameImages:string[];generateAudio:boolean;price:number|null;reservationByOptions?:Record<string,number>;
-};
 type VideoTemplate = {id:string;title:string;templatePrompt:string;altText:string;url:string};
 const ACTIVE = new Set(['queued','submitted','processing','downloading','storing']);
 
 export function VideoTool() {
-  const { refreshMe } = useApp();
+  const { refreshMe, user } = useApp();
   const toast = useToast();
   const [provider,setProvider] = useState('');
   const [generationEnabled,setGenerationEnabled] = useState(false);
@@ -40,6 +38,8 @@ export function VideoTool() {
   const [error,setError] = useState('');
   const [creditsPerSecond,setCreditsPerSecond] = useState(0);
   const [maxDuration,setMaxDuration] = useState(30);
+  const [workflowNotice,setWorkflowNotice] = useState('');
+  const promptRef=useRef<HTMLTextAreaElement>(null);
 
   const selected = useMemo(() => models.find((model)=>model.id===modelId) ?? null,[models,modelId]);
   const requiresQuote=provider==='openrouter';
@@ -155,6 +155,30 @@ export function VideoTool() {
     } finally {setBusy(false);}
   }
 
+  function insertPrompt(text:string){
+    if(busy)return;
+    const combined=appendVideoPrompt(prompt,text);
+    if(combined===null){setWorkflowNotice('The combined prompt would exceed 6,000 characters. Shorten your text first.');return;}
+    setPrompt(combined);setWorkflowNotice('Added to your prompt. Edit it before generating.');
+  }
+  function useAgain(id:string){
+    if(busy||uploading)return;
+    // Only jobs from the already authenticated owned job list can populate the draft.
+    const job=jobs.find(item=>item.id===id);
+    if(!job)return;
+    const draft=reuseVideoDraft(job,models,requiresQuote,creditsPerSecond,maxDuration);
+    if(!draft){setWorkflowNotice('This previous prompt cannot be reused.');return;}
+    setPrompt(draft.prompt);setModelId(draft.modelId);
+    if(draft.settings){
+      setDuration(draft.settings.duration);setAspectRatio(draft.settings.aspectRatio);
+      setResolution(draft.settings.resolution);setGenerateAudio(draft.settings.generateAudio);
+    }
+    // Never automatically replay an old reference asset or a provider payload.
+    setFrame([]);setError('');
+    setWorkflowNotice('Draft loaded. '+(draft.changed?'Some settings are no longer available; review the current options. ':'Review the settings. ')+(draft.referenceNotCopied||frame.length?'Reattach a reference image if needed. ':'')+'Nothing has been submitted or charged.');
+    promptRef.current?.focus();
+  }
+
   if(loading) return <div role="status" className="card flex items-center justify-center gap-3 p-8 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin text-primary"/>Loading video models…</div>;
 
   return (
@@ -173,7 +197,7 @@ export function VideoTool() {
         <div className="min-w-0 space-y-5 rounded-3xl border border-border bg-card p-4 sm:p-6">
           <div className="flex items-center gap-2"><WandSparkles className="h-5 w-5 text-primary"/><h3 className="text-lg font-bold">Your scene</h3></div>
           <label className="block space-y-2 text-sm font-semibold">Describe the video
-            <textarea className="input min-h-40 resize-y leading-relaxed" disabled={busy} dir="auto" maxLength={6000} value={prompt} onChange={(e)=>setPrompt(e.target.value)} placeholder="Picture the scene… Describe camera movement, subject action, light, style and mood."/>
+            <textarea ref={promptRef} className="input min-h-40 resize-y leading-relaxed" disabled={busy} dir="auto" maxLength={6000} value={prompt} onChange={(e)=>setPrompt(e.target.value)} placeholder="Picture the scene… Describe camera movement, subject action, light, style and mood."/>
             <span className="block text-right text-[11px] font-normal text-muted-foreground">{prompt.length.toLocaleString()} / 6,000</span>
           </label>
           {choices.frame&&<div className="space-y-2">
@@ -183,13 +207,17 @@ export function VideoTool() {
                 renderTrigger={(open,disabled)=><button type="button" disabled={disabled||frame.length>=1} onClick={open} className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border bg-card"><ImagePlus className="h-5 w-5"/></span><span className="min-w-0"><span className="block text-sm font-semibold">Choose opening image</span><span className="block text-xs text-muted-foreground">Choose from your device or drop here</span></span></button>}/>
             </div><p className="text-[11px] text-muted-foreground">A compatible model can use this image as the exact opening frame.</p>
           </div>}
-          {templates.length>0&&<div className="space-y-3"><p className="text-sm font-semibold">Try a creative starting point</p><div className="grid gap-2 sm:grid-cols-2">{templates.map(template=><button key={template.id} type="button" disabled={busy} className="flex min-w-0 items-start gap-3 rounded-2xl border border-border bg-background/60 p-3 text-left transition hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60" onClick={()=>setPrompt(template.templatePrompt)}><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-muted"><Film className="h-4 w-4 text-muted-foreground"/></span><span className="min-w-0"><span className="block text-sm font-bold">{template.title}</span><span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{template.altText}</span></span></button>)}</div></div>}
+          <VideoTemplateLibrary templates={templates} onInsert={insertPrompt} disabled={busy}/>
+          <FreeVideoPromptBuilder prompt={prompt} onChange={setPrompt} disabled={busy}/>
+          <LocalVideoBrandKit key={user.id} accountId={user.id} onInsert={insertPrompt} disabled={busy}/>
+          {workflowNotice&&<p role="status" className="rounded-xl bg-muted/60 p-3 text-xs text-muted-foreground">{workflowNotice}</p>}
           <div className="flex items-start gap-3 rounded-2xl bg-muted/30 p-3"><Film className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"/><p className="text-xs leading-relaxed text-muted-foreground">Video generation runs in the background. You can keep working while your job completes.</p></div>
         </div>
 
         <div className="min-w-0 space-y-5 rounded-3xl border border-border bg-card p-4 sm:p-6">
           <div className="flex items-center gap-2"><SlidersHorizontal className="h-5 w-5 text-primary"/><h3 className="text-lg font-bold">Video settings</h3></div>
           <ModelPicker label="Video model" mediaKind="video" models={[{id:'auto',name:'Auto · compatible model',description:'',provider:provider==='openrouter'?'OpenRouter':'Video'},...models]} value={modelId} onChange={setModelId} disabled={busy||!models.length}/>
+          <VideoModelCompare models={models} settings={{duration,aspectRatio,resolution,generateAudio}} requiresQuote={requiresQuote} creditsPerSecond={creditsPerSecond} maxDuration={maxDuration} modelId={modelId} onSelect={setModelId} disabled={busy}/>
           {selected&&<p className="text-xs leading-relaxed text-muted-foreground">{selected.description||selected.id}</p>}
           {!models.length&&<p role="status" className="rounded-xl bg-muted/60 p-3 text-xs text-muted-foreground">No video models are currently available to your account.</p>}
           {choices.durations.length>0&&<MediaChoice label="Duration" options={choices.durations.map(String)} value={String(duration)} onChange={v=>setDuration(Number(v))} disabled={busy} format={v=>v+' seconds'}/>}
@@ -200,7 +228,7 @@ export function VideoTool() {
             <span aria-hidden="true" className={'flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition '+(generateAudio?'bg-primary':'bg-muted-foreground/30')}><span className={'h-5 w-5 rounded-full bg-card shadow-sm transition-transform '+(generateAudio?'translate-x-5':'translate-x-0')}/></span>
           </button>}
           <div className="space-y-3 border-t border-border pt-4">
-            <p className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">{reservation!==undefined?(previewOnly?'Estimated reservation: ':'Reserve up to ')+reservation+' credits. Actual provider usage is verified.':'No verified credit quote for these options.'}</p>
+            <VideoEstimate reservation={reservation} previewOnly={previewOnly} duration={duration}/>
             {!generationEnabled&&<p role="status" className="rounded-xl bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">{previewOnly?'Admin catalogue preview: admin accounts (including FREE) cannot submit paid media requests. A non-admin paid-plan account must be used after paid launch or a designated pilot is explicitly enabled.':'Paid media generation is disabled. Model availability alone does not grant paid access.'}</p>}
             {error&&<div role="alert" className="flex items-start gap-2 rounded-xl border border-danger/20 bg-danger/10 p-3 text-sm text-danger"><CircleAlert className="mt-0.5 h-4 w-4 shrink-0"/><span className="break-words">{error}</span></div>}
             <button type="button" className="btn-primary w-full !rounded-2xl !py-3.5 text-sm" disabled={!generationEnabled||busy||uploading||!models.length||prompt.trim().length<3||!choices.durations.length||reservation===undefined} onClick={generate}>
@@ -213,7 +241,7 @@ export function VideoTool() {
       <section className="min-w-0 space-y-4 rounded-3xl border border-border bg-card p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-bold">Your video jobs</h3><p className="mt-1 text-xs text-muted-foreground">Active jobs refresh automatically about every 30 seconds.</p></div>{jobs.length>0&&<span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold">{jobs.length} {jobs.length===1?'video':'videos'}</span>}</div>
         {jobs.length===0?<div className="grid min-h-48 place-items-center rounded-2xl border border-dashed border-border bg-muted/20 p-6 text-center"><div><span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-primary/10 text-primary"><Film className="h-7 w-7"/></span><p className="font-semibold">Your story starts here</p><p className="mt-1 text-sm text-muted-foreground">Generate a video to see it in your collection.</p></div></div>:
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{jobs.map(job=><VideoJobCard key={job.id} job={job} active={ACTIVE.has(job.status)} onCheck={()=>pollJob(job.id)}/>)}</div>}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{jobs.map(job=><VideoJobCard key={job.id} job={job} active={ACTIVE.has(job.status)} onCheck={()=>pollJob(job.id)} onReuse={()=>useAgain(job.id)} reuseDisabled={busy||uploading}/>)}</div>}
       </section>
     </div>
   );
