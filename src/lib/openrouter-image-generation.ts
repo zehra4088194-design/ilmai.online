@@ -80,8 +80,8 @@ export async function generateOpenRouterImage(userId:string,isAdmin:boolean,conf
   if(!response.ok){
     if([400,401,402,403,404,405,413,415,422,429].includes(response.status)){
       const rejection=await mediaRejection(response,'image');
-      console.warn('[openrouter-media-rejected]',{id,kind:'image',providerStatus:rejection.status,reason:rejection.code});
-      try{await mark({mediaStatus:'rejected',reason:rejection.code,providerStatus:rejection.status})}
+      console.warn('[openrouter-media-rejected]',{id,kind:'image',providerStatus:rejection.status,reason:rejection.code,...rejection.keyDiagnostic});
+      try{await mark({mediaStatus:'rejected',reason:rejection.code,providerStatus:rejection.status,...rejection.keyDiagnostic})}
       finally{await releaseGeneration(id,userId)}
       throw rejection.error;
     }
