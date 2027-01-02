@@ -97,7 +97,7 @@ export async function fetchOpenRouter(env: Env, path: string, init: RequestInit 
 /** Safe read-only attestation for the dedicated inference key. The /key schema
  * reports per-key USD limit and reset window, not total account balance.
  * No value from the credential, provider label, ID, or upstream error body leaves here. */
-export type MediaKeyReason='ready'|'media_key_missing'|'media_key_matches_chat'|'worker_cap_invalid'|'provider_unreachable'|'provider_auth_failed'|'provider_http_error'|'provider_response_invalid'|'provider_management_key'|'provider_limit_missing'|'provider_limit_above_cap'|'provider_reset_not_daily'|'provider_remaining_invalid'|'provider_budget_exhausted';
+export type MediaKeyReason='ready'|'media_key_missing'|'media_key_matches_chat'|'worker_cap_invalid'|'provider_unreachable'|'media_key_format_invalid'|'media_request_aborted'|'provider_fetch_timeout'|'provider_fetch_aborted'|'provider_fetch_type_error'|'provider_redirect_rejected'|'provider_auth_failed'|'provider_http_error'|'provider_response_invalid'|'provider_management_key'|'provider_limit_missing'|'provider_limit_above_cap'|'provider_reset_not_daily'|'provider_remaining_invalid'|'provider_budget_exhausted';
 export type MediaKeyHealth={ready:boolean;reason:MediaKeyReason;workerLimitUsd:number|null;providerLimitUsd:number|null;providerRemainingUsd:number|null;providerReset:'daily'|'weekly'|'monthly'|'none'|'unknown';providerStatus:number|null};
 export async function readOpenRouterMediaKeyHealth(env:Env,signal?:AbortSignal):Promise<MediaKeyHealth>{
   const cap=Number(env.OPENROUTER_MEDIA_KEY_CAP_USD);
@@ -106,12 +106,33 @@ export async function readOpenRouterMediaKeyHealth(env:Env,signal?:AbortSignal):
   if(!env.OPENROUTER_MEDIA_API_KEY)return fail('media_key_missing');
   if(env.OPENROUTER_MEDIA_API_KEY===env.OPENROUTER_API_KEY)return fail('media_key_matches_chat');
   if(result.workerLimitUsd===null)return fail('worker_cap_invalid');
+  // Never silently normalize or print a deployed credential. Whitespace/control
+  // characters can make a header invalid before fetch makes any network request.
+  if(/[\s\p{Cc}\p{Cf}]/u.test(env.OPENROUTER_MEDIA_API_KEY))return fail('media_key_format_invalid');
+  if(signal?.aborted)return fail('media_request_aborted');
   const mediaEnv={...env,OPENROUTER_API_KEY:env.OPENROUTER_MEDIA_API_KEY};
-  const check=await fetchOpenRouter(mediaEnv,'/key',{method:'GET',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000)}).catch(()=>null);
-  if(!check)return fail('provider_unreachable');
+  let timeout:AbortSignal|undefined;
+  let check:Response;
+  try{
+    // Fixed HTTPS /key origin; read-only and independently bounded. Manual
+    // redirects are never followed, so the credential cannot be forwarded.
+    timeout=AbortSignal.timeout(10000);
+    check=await fetchOpenRouter(mediaEnv,'/key',{method:'GET',redirect:'manual',signal:timeout});
+  }catch(error){
+    if(signal?.aborted)return fail('media_request_aborted');
+    const name=error instanceof Error?error.name:'';
+    if(timeout?.aborted||name==='TimeoutError')return fail('provider_fetch_timeout');
+    if(name==='AbortError')return fail('provider_fetch_aborted');
+    if(name==='TypeError')return fail('provider_fetch_type_error');
+    return fail('provider_unreachable');
+  }
   result.providerStatus=check.status;
+  if(signal?.aborted){await check.body?.cancel().catch(()=>undefined);return fail('media_request_aborted')}
+  if(check.status>=300&&check.status<400){await check.body?.cancel().catch(()=>undefined);return fail('provider_redirect_rejected')}
   if(!check.ok){await check.body?.cancel().catch(()=>undefined);return fail(check.status===401?'provider_auth_failed':'provider_http_error')}
   const body=asObject(await readBoundedJson(check,128*1024)),data=asObject(body.data);
+  if(signal?.aborted)return fail('media_request_aborted');
+  if(timeout?.aborted)return fail('provider_fetch_timeout');
   if(!Object.keys(data).length)return fail('provider_response_invalid');
   if(data.is_management_key===true)return fail('provider_management_key');
   if(data.is_management_key!==undefined&&typeof data.is_management_key!=='boolean')return fail('provider_response_invalid');
@@ -137,11 +158,14 @@ export async function fetchOpenRouterMedia(env: Env,path:string,init:RequestInit
     return Response.json({error:'Dedicated OpenRouter media key is not configured'},{status:503});
   const mediaEnv={...env,OPENROUTER_API_KEY:env.OPENROUTER_MEDIA_API_KEY};
   if(init.method==='POST'){
+    const rejectedAborted=()=>Response.json({error:'Media key needs an approved daily spending limit',reason:'media_request_aborted',providerStatus:null},{status:403});
+    if(init.signal?.aborted)return rejectedAborted();
     const health=await readOpenRouterMediaKeyHealth(env,init.signal??undefined);
     if(!health.ready||health.providerLimitUsd===null||health.providerRemainingUsd===null){
       if(health.reason==='worker_cap_invalid')return Response.json({error:'Approved media spend ceiling is not configured'},{status:503});
       return Response.json({error:'Media key needs an approved daily spending limit',reason:health.reason,providerStatus:health.providerStatus},{status:403});
     }
+    if(init.signal?.aborted)return rejectedAborted();
     // The quote is inserted by the authenticated server into the HMAC-signed
     // path (not user-supplied credits). Never pass it to the upstream provider.
     if(typeof quotedMicros!=='number'||!Number.isSafeInteger(quotedMicros)||quotedMicros<=0)
@@ -150,6 +174,7 @@ export async function fetchOpenRouterMedia(env: Env,path:string,init:RequestInit
     const remaining=Math.floor(Math.min(health.providerRemainingUsd,health.providerLimitUsd)*1e6);
     if(quotedMicros>remaining)
       return Response.json({error:'Media budget exhausted'},{status:403});
+    if(init.signal?.aborted)return rejectedAborted();
     const admission=await (async()=>{
       const gate=env.REQUEST_GATES.get(env.REQUEST_GATES.idFromName('openrouter-media-global-budget-v1'));
       return gate.fetch('https://request-gate.internal/media-budget',{
@@ -158,6 +183,7 @@ export async function fetchOpenRouterMedia(env: Env,path:string,init:RequestInit
       });
     })().catch(()=>null);
     if(!admission?.ok)return Response.json({error:'Media budget unavailable or exhausted'},{status:admission?.status===403?403:503});
+    if(init.signal?.aborted)return rejectedAborted();
   }
   return fetchOpenRouter(mediaEnv,path,init);
 }
