@@ -9,12 +9,33 @@ const rowFields=['id','name','description','architecture','input_modalities','re
 const imageEndpointFields=['provider_tag','pricing','supported_parameters','input_modalities','architecture'] as const;
 const response=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store'}});
 
-async function readMetadata(env:Env,path:string,signal:AbortSignal,maxBytes:number){
-  const result=await fetchOpenRouter(env,path,{method:'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(7000)])}).catch(()=>null);
-  if(!result)return {status:503,data:null};
-  if(!result.ok){await result.body?.cancel().catch(()=>undefined);return {status:result.status,data:null}}
+async function readMetadata(env:Env,path:string,signal:AbortSignal,deadline:number,maxBytes:number){
+  const failure=(status:number,reason:string)=>({status,data:null,reason});
+  if(signal.aborted)return failure(503,'request_aborted');
+  const remaining=deadline-Date.now();
+  if(remaining<=0)return failure(503,'provider_fetch_timeout');
+  let timeout:AbortSignal|undefined,result:Response;
+  try{
+    // Never compose an inbound request signal into the upstream fetch. Keep
+    // each read-only request bounded by both its own timeout and the batch
+    // deadline. Do not follow redirects or forward the credential.
+    timeout=AbortSignal.timeout(Math.min(7000,remaining));
+    result=await fetchOpenRouter(env,path,{method:'GET',redirect:'manual',signal:timeout});
+  }catch(error){
+    if(signal.aborted)return failure(503,'request_aborted');
+    const name=error instanceof Error?error.name:'';
+    if(timeout?.aborted||name==='TimeoutError')return failure(503,'provider_fetch_timeout');
+    if(name==='AbortError')return failure(503,'provider_fetch_aborted');
+    if(name==='TypeError')return failure(503,'provider_fetch_type_error');
+    return failure(503,'provider_unreachable');
+  }
+  if(signal.aborted){await result.body?.cancel().catch(()=>undefined);return failure(503,'request_aborted')}
+  if(result.status>=300&&result.status<400){await result.body?.cancel().catch(()=>undefined);return failure(result.status,'provider_redirect_rejected')}
+  if(!result.ok){await result.body?.cancel().catch(()=>undefined);return failure(result.status,'provider_http_error')}
   const data=await readBoundedJson(result,maxBytes);
-  return {status:data===null?502:200,data};
+  if(signal.aborted)return failure(503,'request_aborted');
+  if(timeout?.aborted||Date.now()>=deadline)return failure(503,'provider_fetch_timeout');
+  return data===null?failure(502,'provider_response_invalid'):{status:200,data,reason:null};
 }
 
 /** Signed, metadata-only batch. One request gate admission replaces N individual
@@ -34,10 +55,10 @@ export async function mediaCatalogue(request:Request,env:Env){
     const hit=await cache?.match(cacheKey);
     if(hit)return new Response(hit.body,{headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
   }catch{/* Cache is an optimization, not a gate. */}
-  const signal=AbortSignal.any([request.signal,AbortSignal.timeout(18000)]);
-  const catalogue=await readMetadata(env,mode==='image'?'/images/models':'/videos/models',signal,2*1024*1024);
+  const signal=request.signal,deadline=Date.now()+18000;
+  const catalogue=await readMetadata(env,mode==='image'?'/images/models':'/videos/models',signal,deadline,2*1024*1024);
   const data=asObject(catalogue.data).data;
-  if(catalogue.status!==200||!Array.isArray(data)||data.length>1000)return response({error:'Media catalogue unavailable',providerStatus:catalogue.status},catalogue.status===429?429:503);
+  if(catalogue.status!==200||!Array.isArray(data)||data.length>1000)return response({error:'Media catalogue unavailable',providerStatus:catalogue.status,reason:catalogue.reason??'provider_response_invalid'},catalogue.status===429?429:503);
   const seen=new Set<string>();
   const rows=data.map(asObject).filter(row=>{
     const id=row.id;
@@ -49,9 +70,9 @@ export async function mediaCatalogue(request:Request,env:Env){
   await Promise.all(Array.from({length:Math.min(MAX_PARALLEL,selected.length)},async()=>{
     while(cursor<selected.length){
       const id=selected[cursor++]!;
-      if(signal.aborted){failed++;continue}
+      if(signal.aborted||Date.now()>=deadline){failed++;continue}
       const path=mode==='image'?'/images/models/'+id+'/endpoints':'/models/'+id+'/endpoints';
-      const checked=await readMetadata(env,path,signal,128*1024);
+      const checked=await readMetadata(env,path,signal,deadline,128*1024);
       if(checked.status!==200){failed++;continue}
       const q=asObject(checked.data);
       if(mode==='image'&&Array.isArray(q.endpoints)){
@@ -61,6 +82,7 @@ export async function mediaCatalogue(request:Request,env:Env){
       }else failed++;
     }
   }));
+  if(signal.aborted)return response({error:'Media catalogue unavailable',reason:'request_aborted'},503);
   const payload={data:rows,endpoints,verificationIncomplete:failed>0,checkedAt:new Date().toISOString()};
   // Even a partial endpoint check can render unknown/locked entries. Cache it
   // briefly to prevent retry storms; paid calls always revalidate independently.
