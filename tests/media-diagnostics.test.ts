@@ -9,6 +9,20 @@ describe('safe media diagnostics',()=>{
     expect(r.code).toBe('media_provider_balance');expect(r.status).toBe(402);expect(r.error.status).toBe(403);expect(r.error.message).not.toContain('secret prompt');
     const giant=await mediaRejection(new Response('x'.repeat(20*1024),{status:400}),'image');expect(giant.code).toBe('media_provider_parameters');
   });
+  it('preserves only an allowed signed-worker key reason and numeric upstream status, never in the public error',async()=>{
+    const exact='Media key needs an approved daily spending limit';
+    const r=await mediaRejection(Response.json({error:exact,reason:'provider_reset_not_daily',providerStatus:200,key:'secret-fixture'},{status:403}),'image');
+    expect(r.keyDiagnostic).toEqual({mediaKeyReason:'provider_reset_not_daily',mediaKeyProviderStatus:200});
+    expect(r.error.message).not.toContain('provider_reset_not_daily');
+    expect(JSON.stringify(r)).not.toContain('secret-fixture');
+    for(const reason of ['secret-fixture','ready','health_unreachable','diagnostic_unavailable']){
+      const v=await mediaRejection(Response.json({error:exact,reason,providerStatus:200},{status:403}),'video');expect(v.keyDiagnostic).toEqual({});
+    }
+    const invalid=await mediaRejection(Response.json({error:exact,reason:'provider_auth_failed',providerStatus:'secret-fixture'},{status:403}),'image');
+    expect(invalid.keyDiagnostic).toEqual({mediaKeyReason:'provider_auth_failed'});
+    const unrelated=await mediaRejection(Response.json({error:'other',reason:'provider_auth_failed',providerStatus:401},{status:403}),'image');
+    expect(unrelated.keyDiagnostic).toEqual({});
+  });
   it('reports only validated health state, no credentials and no paid submission',async()=>{
     io.fetch.mockResolvedValueOnce(Response.json({ready:true,workerLimitUsd:2,providerLimitUsd:2,key:'never-return'}));
     expect(await readMediaHealth('admin')).toMatchObject({status:'ready',reason:'ready',workerLimitUsd:2,providerLimitUsd:2});

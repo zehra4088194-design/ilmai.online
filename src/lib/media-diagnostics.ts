@@ -32,7 +32,13 @@ export async function mediaRejection(response:Response, kind:'image'|'video') {
   else if(status===403){code='media_provider_policy';message='The media provider refused the request under its access or routing policy. No credits were charged.';http=403}
   else if(status===404){code='media_provider_route';message='The selected model or approved provider route is unavailable. No credits were charged.'}
   else if([400,422].includes(status)){code='media_provider_parameters';message='The approved provider rejected the model request or its options. No credits were charged.'}
-  return {status,code,error:new HttpError(http,message,code)};
+  // This is the signed Worker's own fail-closed reason. Keep it server-side,
+  // never in the user-visible HttpError. Unknown values must not be retained.
+  const reason=status===403&&exact==='Media key needs an approved daily spending limit'
+    ? MEDIA_HEALTH_REASONS.find(v=>v===root.reason&&v!=='ready'&&v!=='health_unreachable'&&v!=='diagnostic_unavailable'):undefined;
+  const upstream=root.providerStatus;
+  const keyDiagnostic=reason?{mediaKeyReason:reason,...(typeof upstream==='number'&&Number.isInteger(upstream)&&upstream>=100&&upstream<=599?{mediaKeyProviderStatus:upstream}:{})}:{};
+  return {status,code,keyDiagnostic,error:new HttpError(http,message,code)};
 }
 
 export const MEDIA_HEALTH_REASONS=['ready','media_key_missing','media_key_matches_chat','worker_cap_invalid','provider_unreachable','provider_auth_failed','provider_http_error','provider_response_invalid','provider_management_key','provider_limit_missing','provider_limit_above_cap','provider_reset_not_daily','provider_remaining_invalid','provider_budget_exhausted','health_unreachable','diagnostic_unavailable'] as const;
