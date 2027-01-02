@@ -1,8 +1,9 @@
 'use client';
 
 import {useState} from 'react';
-import {CheckCircle2, CircleAlert, Download, Film, Loader2, RefreshCw} from 'lucide-react';
+import {CheckCircle2, CircleAlert, Download, Film, Loader2, RefreshCw, Copy} from 'lucide-react';
 import {mediaContentUrl} from './MediaStudioControls';
+import {videoPhaseState} from '@/lib/video-studio-workflow';
 
 export type VideoJob = {
   id:string;status:string;model:string;prompt:string;config:Record<string,unknown>;
@@ -31,7 +32,7 @@ function PrivateVideoPreview({assetId}:{assetId:string}){
   if(failed)return <div role="status" className="grid min-h-40 place-items-center bg-muted/50 p-4 text-center text-sm text-muted-foreground"><div><Film className="mx-auto mb-2 h-7 w-7"/><p>Video preview unavailable</p><button type="button" className="btn-ghost mt-2 text-xs" onClick={()=>setFailed(false)}>Retry preview</button></div></div>;
   return <video className="max-h-[480px] w-full bg-black object-contain" controls playsInline preload="metadata" aria-label="Generated video preview" src={mediaContentUrl(assetId)} onError={()=>setFailed(true)}/>;
 }
-export function VideoJobCard({job,active,onCheck}:{job:VideoJob;active:boolean;onCheck:()=>void}){
+export function VideoJobCard({job,active,onCheck,onReuse,reuseDisabled}:{job:VideoJob;active:boolean;onCheck:()=>void;onReuse?:()=>void;reuseDisabled?:boolean}){
   const stage=videoStage(job.status),assetId=readyVideoAssetId(job);
   const config=job.config??{};
   const options=[typeof config.duration==='number'&&config.duration>0?config.duration+' seconds':null,typeof config.resolution==='string'?config.resolution:null,typeof config.aspect_ratio==='string'?config.aspect_ratio:null].filter(Boolean);
@@ -50,10 +51,12 @@ export function VideoJobCard({job,active,onCheck}:{job:VideoJob;active:boolean;o
         </span>
         <button type="button" className="btn-ghost text-xs" onClick={onCheck} disabled={!active}><RefreshCw className="h-3.5 w-3.5"/>Check status</button>
       </div>
+      {(active||job.status==='ready')&&<ol aria-label="Video processing stages" className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-muted/20 p-2 sm:grid-cols-6">{videoPhaseState(job.status).map(phase=><li key={phase.id} aria-current={phase.current?'step':undefined} className={'rounded-lg px-1 py-2 text-center text-[10px] font-medium '+(phase.current?'bg-primary/10 text-foreground ring-1 ring-primary/40':'text-muted-foreground')}>{phase.label}{phase.current&&<span className="sr-only"> (current stage)</span>}</li>)}</ol>}
       <p className="break-all text-xs font-semibold text-muted-foreground">{job.model}</p>
       <p dir="auto" className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{job.prompt}</p>
       {options.length>0&&<div className="flex flex-wrap gap-1.5">{options.map((item,i)=><span key={i} className="rounded-full bg-muted px-2 py-1 text-[11px] text-muted-foreground">{item}</span>)}</div>}
       {assetId&&<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"><span className="text-xs text-muted-foreground">Credits charged: {job.creditsCharged}</span><a className="btn-outline text-xs" href={mediaContentUrl(assetId,true)} download><Download className="h-4 w-4"/>Download video</a></div>}
+      {onReuse&&<button type="button" className="btn-outline text-xs" disabled={reuseDisabled} onClick={onReuse}><Copy className="h-3.5 w-3.5"/>Use again</button>}
       {job.error&&<p role="alert" className="break-words rounded-xl bg-danger/10 p-3 text-xs text-danger">{job.error}</p>}
     </div>
   </article>;
