@@ -1,23 +1,21 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Film, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { Film, ImagePlus, Loader2, RefreshCw, Sparkles, WandSparkles, SlidersHorizontal, CircleAlert, Volume2, VolumeX } from 'lucide-react';
 import { api } from '@/lib/client-api';
 import { useApp } from '@/components/chat/AppShell';
 import { useToast } from '@/components/providers';
 import { AttachmentPicker } from '@/components/AttachmentPicker';
+import { ModelPicker, MediaChoice, RatioPicker } from './MediaStudioControls';
+import { VideoJobCard, type VideoJob } from './VideoJobCard';
 import type { Attachment } from '@/lib/attachment-validation';
 
 type VideoModel = {
-  id:string;name:string;description:string;
+  id:string;name:string;description:string;provider?:string;
   supportedAspectRatios:string[];supportedDurations:number[];supportedResolutions:string[];
   supportedFrameImages:string[];generateAudio:boolean;price:number|null;reservationByOptions?:Record<string,number>;
 };
 type VideoTemplate = {id:string;title:string;templatePrompt:string;altText:string;url:string};
-type VideoJob = {
-  id:string;status:string;model:string;prompt:string;config:Record<string,unknown>;
-  error:string|null;creditsCharged:number;createdAt:string;completedAt:string|null;downloadUrl:string|null;
-};
 const ACTIVE = new Set(['queued','submitted','processing','downloading','storing']);
 
 export function VideoTool() {
@@ -157,63 +155,66 @@ export function VideoTool() {
     } finally {setBusy(false);}
   }
 
-  if(loading) return <div className="card p-8 text-center text-sm text-muted-foreground">Loading video models…</div>;
+  if(loading) return <div role="status" className="card flex items-center justify-center gap-3 p-8 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin text-primary"/>Loading video models…</div>;
 
   return (
-    <div className="space-y-6">
-      <section className="glass space-y-4 rounded-3xl p-4 sm:p-6">
-        <div className="flex items-start gap-3">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary"><Film className="h-5 w-5"/></div>
-          <div><h2 className="text-xl font-extrabold">Video Studio</h2><p className="mt-1 text-sm text-muted-foreground">Create short videos from a prompt or an optional first-frame image. Generation runs in the background.</p></div>
+    <div className="mx-auto w-full max-w-6xl space-y-6">
+      <header className="rounded-3xl border border-border bg-gradient-to-br from-primary/10 via-card to-card p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary"><Film className="h-6 w-6"/></div>
+            <div className="min-w-0"><p className="text-[11px] font-semibold uppercase tracking-[.16em] text-muted-foreground">Create with ilmAI</p><h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Video Studio</h2><p className="mt-1 text-sm text-muted-foreground">Turn a moment of imagination into motion.</p></div>
+          </div>
+          <button type="button" className="btn-outline text-xs" disabled={busy} onClick={()=>Promise.all([loadModels(),loadJobs()]).catch((e)=>setError(e.message))}><RefreshCw className="h-3.5 w-3.5"/>Refresh models and jobs</button>
         </div>
-        {templates.length>0&&<div className="space-y-2"><p className="text-sm font-semibold">Admin templates</p><div className="grid gap-2 sm:grid-cols-2">{templates.map((template)=><button key={template.id} type="button" className="rounded-xl border border-border p-3 text-left hover:bg-muted" onClick={()=>setPrompt(template.templatePrompt)}><span className="font-semibold">{template.title}</span><span className="block text-xs text-muted-foreground">{template.altText}</span></button>)}</div></div>}
-        <label className="block space-y-1 text-sm font-medium">Describe the video
-          <textarea className="input min-h-24" dir="auto" maxLength={6000} value={prompt} onChange={(e)=>setPrompt(e.target.value)} placeholder="Describe the scene, camera movement, subject action, lighting, style and mood…"/>
-        </label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1 text-sm font-medium">Video model
-            <select className="input" value={modelId} onChange={(e)=>setModelId(e.target.value)} disabled={busy}>
-              <option value="auto">Auto · compatible {provider==='openrouter'?'OpenRouter':'video'} model</option>
-              {models.map((model)=><option key={model.id} value={model.id}>{model.name}</option>)}
-            </select>
+      </header>
+
+      <section className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-5 rounded-3xl border border-border bg-card p-4 sm:p-6">
+          <div className="flex items-center gap-2"><WandSparkles className="h-5 w-5 text-primary"/><h3 className="text-lg font-bold">Your scene</h3></div>
+          <label className="block space-y-2 text-sm font-semibold">Describe the video
+            <textarea className="input min-h-40 resize-y leading-relaxed" disabled={busy} dir="auto" maxLength={6000} value={prompt} onChange={(e)=>setPrompt(e.target.value)} placeholder="Picture the scene… Describe camera movement, subject action, light, style and mood."/>
+            <span className="block text-right text-[11px] font-normal text-muted-foreground">{prompt.length.toLocaleString()} / 6,000</span>
           </label>
-          <label className="space-y-1 text-sm font-medium">Duration
-            <select className="input" value={duration} onChange={(e)=>setDuration(Number(e.target.value))}>
-              {choices.durations.map((seconds)=><option key={seconds} value={seconds}>{seconds} seconds</option>)}
-            </select>
-          </label>
-          <label className="space-y-1 text-sm font-medium">Aspect ratio
-            <select className="input" value={aspectRatio} onChange={(e)=>setAspectRatio(e.target.value)}>
-              {choices.ratios.map((ratio)=><option key={ratio} value={ratio}>{ratio}</option>)}
-            </select>
-          </label>
-          <label className="space-y-1 text-sm font-medium">Resolution
-            <select className="input" value={resolution} onChange={(e)=>setResolution(e.target.value)}>
-              {choices.resolutions.map((item)=><option key={item} value={item}>{item}</option>)}
-            </select>
-          </label>
+          {choices.frame&&<div className="space-y-2">
+            <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">First-frame image <span className="font-normal text-muted-foreground">· optional</span></p><span className="text-xs text-muted-foreground">{frame.length}/1</span></div>
+            <div className="rounded-2xl border border-dashed border-border bg-muted/20 p-3">
+              <AttachmentPicker compact value={frame} onChange={(items)=>setFrame(items.slice(0,1))} disabled={busy} onUploadingChange={setUploading}
+                renderTrigger={(open,disabled)=><button type="button" disabled={disabled||frame.length>=1} onClick={open} className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border bg-card"><ImagePlus className="h-5 w-5"/></span><span className="min-w-0"><span className="block text-sm font-semibold">Choose opening image</span><span className="block text-xs text-muted-foreground">Choose from your device or drop here</span></span></button>}/>
+            </div><p className="text-[11px] text-muted-foreground">A compatible model can use this image as the exact opening frame.</p>
+          </div>}
+          {templates.length>0&&<div className="space-y-3"><p className="text-sm font-semibold">Try a creative starting point</p><div className="grid gap-2 sm:grid-cols-2">{templates.map(template=><button key={template.id} type="button" disabled={busy} className="flex min-w-0 items-start gap-3 rounded-2xl border border-border bg-background/60 p-3 text-left transition hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60" onClick={()=>setPrompt(template.templatePrompt)}><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-muted"><Film className="h-4 w-4 text-muted-foreground"/></span><span className="min-w-0"><span className="block text-sm font-bold">{template.title}</span><span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{template.altText}</span></span></button>)}</div></div>}
+          <div className="flex items-start gap-3 rounded-2xl bg-muted/30 p-3"><Film className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"/><p className="text-xs leading-relaxed text-muted-foreground">Video generation runs in the background. You can keep working while your job completes.</p></div>
         </div>
-        {choices.audio&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={generateAudio} onChange={(e)=>setGenerateAudio(e.target.checked)}/>Generate audio where supported</label>}
-        {choices.frame&&<div className="space-y-2"><p className="text-sm font-semibold">First-frame image (optional)</p><AttachmentPicker value={frame} onChange={(items)=>setFrame(items.slice(0,1))} disabled={busy} onUploadingChange={setUploading}/><p className="text-xs text-muted-foreground">Only compatible models can use this image as the exact opening frame.</p></div>}
-        <p className="text-xs text-muted-foreground">{reservation!==undefined?(previewOnly?'Estimated reservation: ':'Reserve up to ')+reservation+' credits. Actual provider usage is verified.':'No verified credit quote for these options.'}</p>
-        {!generationEnabled&&<p role="status" className="text-xs text-muted-foreground">{previewOnly?'Admin catalogue preview: admin accounts (including FREE) cannot submit paid media requests. A non-admin paid-plan account must be used after paid launch or a designated pilot is explicitly enabled.':'Paid media generation is disabled. Model availability alone does not grant paid access.'}</p>}
-        <button className="btn-primary" disabled={!generationEnabled||busy||uploading||!models.length||prompt.trim().length<3||!choices.durations.length||reservation===undefined} onClick={generate}>
-          {busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{busy?'Submitting…':'Generate video'}
-        </button>
+
+        <div className="min-w-0 space-y-5 rounded-3xl border border-border bg-card p-4 sm:p-6">
+          <div className="flex items-center gap-2"><SlidersHorizontal className="h-5 w-5 text-primary"/><h3 className="text-lg font-bold">Video settings</h3></div>
+          <ModelPicker label="Video model" mediaKind="video" models={[{id:'auto',name:'Auto · compatible model',description:'',provider:provider==='openrouter'?'OpenRouter':'Video'},...models]} value={modelId} onChange={setModelId} disabled={busy||!models.length}/>
+          {selected&&<p className="text-xs leading-relaxed text-muted-foreground">{selected.description||selected.id}</p>}
+          {!models.length&&<p role="status" className="rounded-xl bg-muted/60 p-3 text-xs text-muted-foreground">No video models are currently available to your account.</p>}
+          {choices.durations.length>0&&<MediaChoice label="Duration" options={choices.durations.map(String)} value={String(duration)} onChange={v=>setDuration(Number(v))} disabled={busy} format={v=>v+' seconds'}/>}
+          {choices.ratios.length>0&&<RatioPicker options={choices.ratios} value={aspectRatio} onChange={setAspectRatio} disabled={busy} allowDefault={false}/>}
+          {choices.resolutions.length>0&&<MediaChoice label="Resolution" options={choices.resolutions} value={resolution} onChange={setResolution} disabled={busy}/>}
+          {choices.audio&&<button type="button" role="switch" aria-checked={generateAudio} aria-label="Generate audio where supported" disabled={busy} onClick={()=>setGenerateAudio(!generateAudio)} className="flex w-full items-center gap-3 rounded-2xl border border-border bg-background/60 p-3 text-left transition hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-muted">{generateAudio?<Volume2 className="h-5 w-5"/>:<VolumeX className="h-5 w-5"/>}</span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Generate audio</span><span className="block text-xs text-muted-foreground">Where supported by the model</span></span>
+            <span aria-hidden="true" className={'flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition '+(generateAudio?'bg-primary':'bg-muted-foreground/30')}><span className={'h-5 w-5 rounded-full bg-card shadow-sm transition-transform '+(generateAudio?'translate-x-5':'translate-x-0')}/></span>
+          </button>}
+          <div className="space-y-3 border-t border-border pt-4">
+            <p className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">{reservation!==undefined?(previewOnly?'Estimated reservation: ':'Reserve up to ')+reservation+' credits. Actual provider usage is verified.':'No verified credit quote for these options.'}</p>
+            {!generationEnabled&&<p role="status" className="rounded-xl bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">{previewOnly?'Admin catalogue preview: admin accounts (including FREE) cannot submit paid media requests. A non-admin paid-plan account must be used after paid launch or a designated pilot is explicitly enabled.':'Paid media generation is disabled. Model availability alone does not grant paid access.'}</p>}
+            {error&&<div role="alert" className="flex items-start gap-2 rounded-xl border border-danger/20 bg-danger/10 p-3 text-sm text-danger"><CircleAlert className="mt-0.5 h-4 w-4 shrink-0"/><span className="break-words">{error}</span></div>}
+            <button type="button" className="btn-primary w-full !rounded-2xl !py-3.5 text-sm" disabled={!generationEnabled||busy||uploading||!models.length||prompt.trim().length<3||!choices.durations.length||reservation===undefined} onClick={generate}>
+              {busy?<Loader2 className="h-5 w-5 animate-spin"/>:<Sparkles className="h-5 w-5"/>}{busy?'Submitting…':'Generate video'}
+            </button>
+          </div>
+        </div>
       </section>
 
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2"><div><h3 className="text-lg font-extrabold">Your video jobs</h3><p className="text-xs text-muted-foreground">Active jobs refresh automatically about every 30 seconds.</p></div><button className="btn-ghost text-xs" onClick={()=>Promise.all([loadModels(),loadJobs()]).catch((e)=>setError(e.message))}><RefreshCw className="h-3.5 w-3.5"/>Refresh</button></div>
-        {jobs.length===0?<div className="card p-8 text-center text-sm text-muted-foreground">Your generated videos will appear here.</div>:jobs.map((job)=>(
-          <article key={job.id} className="card space-y-3 p-4">
-            <div className="flex flex-wrap items-center gap-2"><span className="badge capitalize">{job.status}</span><span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{job.model}</span><button className="btn-ghost text-xs" onClick={()=>pollJob(job.id)} disabled={!ACTIVE.has(job.status)}><RefreshCw className="h-3.5 w-3.5"/>Check status</button></div>
-            <p dir="auto" className="whitespace-pre-wrap text-sm">{job.prompt}</p>
-            {job.downloadUrl&&<><video className="max-h-[480px] w-full rounded-2xl bg-black" controls playsInline src={job.downloadUrl}/><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-muted-foreground">Credits charged: {job.creditsCharged}</span><a className="btn-outline text-xs" href={job.downloadUrl} target="_blank" rel="noopener noreferrer" download><Download className="h-4 w-4"/>Download video</a></div></>}
-            {job.error&&<p role="alert" className="rounded-xl bg-danger/10 p-3 text-sm text-danger">{job.error}</p>}
-          </article>
-        ))}
+      <section className="min-w-0 space-y-4 rounded-3xl border border-border bg-card p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-bold">Your video jobs</h3><p className="mt-1 text-xs text-muted-foreground">Active jobs refresh automatically about every 30 seconds.</p></div>{jobs.length>0&&<span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold">{jobs.length} {jobs.length===1?'video':'videos'}</span>}</div>
+        {jobs.length===0?<div className="grid min-h-48 place-items-center rounded-2xl border border-dashed border-border bg-muted/20 p-6 text-center"><div><span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-primary/10 text-primary"><Film className="h-7 w-7"/></span><p className="font-semibold">Your story starts here</p><p className="mt-1 text-sm text-muted-foreground">Generate a video to see it in your collection.</p></div></div>:
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{jobs.map(job=><VideoJobCard key={job.id} job={job} active={ACTIVE.has(job.status)} onCheck={()=>pollJob(job.id)}/>)}</div>}
       </section>
-      {error&&<p role="alert" className="rounded-xl bg-danger/10 p-3 text-sm text-danger">{error}</p>}
     </div>
   );
 }
