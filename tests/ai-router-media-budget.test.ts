@@ -173,3 +173,55 @@ describe('precise fail-closed media credential metadata',()=>{
     }finally{globalThis.fetch=original}
   });
 });
+
+describe('bounded dedicated media-key fetch',()=>{
+  const env={OPENROUTER_API_KEY:'fixture-chat',OPENROUTER_MEDIA_API_KEY:'fixture-media',OPENROUTER_MEDIA_KEY_CAP_USD:'2'} as Env;
+  const valid=()=>Response.json({data:{limit:2,limit_remaining:2,limit_reset:'daily'}});
+  it('uses independent timeout and fixed manual redirect, rejects redirect without following or admitting',async()=>{
+    const original=globalThis.fetch;let reads=0;
+    const inbound=new AbortController();
+    try{
+      globalThis.fetch=async(input,init)=>{
+        reads++;assert.equal(String(input),'https://openrouter.ai/api/v1/key');assert.equal(init?.method,'GET');assert.equal(init?.redirect,'manual');
+        assert.ok(init?.signal);assert.notEqual(init?.signal,inbound.signal);assert.equal(new Headers(init?.headers).get('authorization'),'Bearer fixture-media');
+        return new Response(null,{status:302,headers:{location:'https://fixture.invalid/private'}});
+      };
+      const health=await readOpenRouterMediaKeyHealth(env,inbound.signal);
+      assert.equal(health.reason,'provider_redirect_rejected');assert.equal(health.providerStatus,302);
+      const blocked=await fetchOpenRouterMedia(env,'/images',{method:'POST',signal:inbound.signal,body:'{}'},1000);
+      assert.equal(blocked.status,403);assert.equal((await blocked.json() as any).reason,'provider_redirect_rejected');assert.equal(reads,2);
+      globalThis.fetch=async(_input,init)=>{assert.equal(init?.redirect,'manual');return valid()};
+      assert.equal((await readOpenRouterMediaKeyHealth(env,inbound.signal)).ready,true);
+    }finally{globalThis.fetch=original}
+  });
+  it('preflights malformed raw keys, catches rejected fetch before network, never exposes exceptions',async()=>{
+    const original=globalThis.fetch;let reads=0;
+    try{
+      globalThis.fetch=async()=>{reads++;throw new TypeError('secret raw failure fixture')};
+      for(const key of [' fixture-media','fixture-media ','fixture\nmedia','fixture\tmedia','fixture\u0000media','fixture\u200bmedia']){
+        assert.equal((await readOpenRouterMediaKeyHealth({...env,OPENROUTER_MEDIA_API_KEY:key})).reason,'media_key_format_invalid');
+      }
+      assert.equal(reads,0);
+      const failed=await readOpenRouterMediaKeyHealth(env);
+      assert.equal(failed.reason,'provider_fetch_type_error');assert.equal(failed.providerStatus,null);assert.ok(!JSON.stringify(failed).includes('secret raw failure'));
+      for(const [name,reason] of [['AbortError','provider_fetch_aborted'],['TimeoutError','provider_fetch_timeout'],['Other','provider_unreachable']]){
+        globalThis.fetch=async()=>{throw new DOMException('secret raw failure fixture',name)};
+        assert.equal((await readOpenRouterMediaKeyHealth(env)).reason,reason);
+      }
+    }finally{globalThis.fetch=original}
+  });
+  it('fails closed before health, during health and after admission for cancelled requests',async()=>{
+    const original=globalThis.fetch;let reads=0,paid=0,admissions=0;
+    const before=new AbortController();before.abort();
+    const during=new AbortController(),after=new AbortController();
+    const guarded={...env,REQUEST_GATES:{idFromName:(s:string)=>s,get:()=>({fetch:async()=>{admissions++;after.abort();return Response.json({ok:true})}})}} as unknown as Env;
+    const run=(signal:AbortSignal)=>fetchOpenRouterMedia(guarded,'/images',{method:'POST',signal,body:'{}'},1000);
+    try{
+      globalThis.fetch=async(input)=>{if(String(input).endsWith('/key')){reads++;during.abort();return valid()}paid++;throw new Error('must not send paid request')};
+      assert.equal((await (await run(before.signal)).json() as any).reason,'media_request_aborted');assert.equal(reads,0);
+      assert.equal((await (await run(during.signal)).json() as any).reason,'media_request_aborted');assert.equal(reads,1);assert.equal(admissions,0);
+      globalThis.fetch=async(input)=>{if(String(input).endsWith('/key')){reads++;return valid()}paid++;throw new Error('must not send paid request')};
+      assert.equal((await (await run(after.signal)).json() as any).reason,'media_request_aborted');assert.equal(admissions,1);assert.equal(paid,0);
+    }finally{globalThis.fetch=original}
+  });
+});
