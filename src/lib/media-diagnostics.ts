@@ -41,7 +41,7 @@ export async function mediaRejection(response:Response, kind:'image'|'video') {
   return {status,code,keyDiagnostic,error:new HttpError(http,message,code)};
 }
 
-export const MEDIA_HEALTH_REASONS=['ready','media_key_missing','media_key_matches_chat','worker_cap_invalid','provider_unreachable','provider_auth_failed','provider_http_error','provider_response_invalid','provider_management_key','provider_limit_missing','provider_limit_above_cap','provider_reset_not_daily','provider_remaining_invalid','provider_budget_exhausted','health_unreachable','diagnostic_unavailable'] as const;
+export const MEDIA_HEALTH_REASONS=['ready','media_key_missing','media_key_matches_chat','worker_cap_invalid','provider_unreachable','media_key_format_invalid','media_request_aborted','provider_fetch_timeout','provider_fetch_aborted','provider_fetch_type_error','provider_redirect_rejected','provider_auth_failed','provider_http_error','provider_response_invalid','provider_management_key','provider_limit_missing','provider_limit_above_cap','provider_reset_not_daily','provider_remaining_invalid','provider_budget_exhausted','health_unreachable','diagnostic_unavailable'] as const;
 export type MediaHealthReason=typeof MEDIA_HEALTH_REASONS[number];
 export type MediaHealth={status:'ready'|'not-ready'|'unreachable';reason:MediaHealthReason;workerLimitUsd:number|null;providerLimitUsd:number|null;providerRemainingUsd:number|null;providerReset:'daily'|'weekly'|'monthly'|'none'|'unknown';providerStatus:number|null};
 export async function readMediaHealth(userId:string):Promise<MediaHealth>{
