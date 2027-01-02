@@ -161,7 +161,7 @@ export function VideoTool() {
     if(combined===null){setWorkflowNotice('The combined prompt would exceed 6,000 characters. Shorten your text first.');return;}
     setPrompt(combined);setWorkflowNotice('Added to your prompt. Edit it before generating.');
   }
-  function useAgain(id:string){
+  function loadPreviousDraft(id:string){
     if(busy||uploading)return;
     // Only jobs from the already authenticated owned job list can populate the draft.
     const job=jobs.find(item=>item.id===id);
@@ -241,7 +241,7 @@ export function VideoTool() {
       <section className="min-w-0 space-y-4 rounded-3xl border border-border bg-card p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-bold">Your video jobs</h3><p className="mt-1 text-xs text-muted-foreground">Active jobs refresh automatically about every 30 seconds.</p></div>{jobs.length>0&&<span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold">{jobs.length} {jobs.length===1?'video':'videos'}</span>}</div>
         {jobs.length===0?<div className="grid min-h-48 place-items-center rounded-2xl border border-dashed border-border bg-muted/20 p-6 text-center"><div><span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-primary/10 text-primary"><Film className="h-7 w-7"/></span><p className="font-semibold">Your story starts here</p><p className="mt-1 text-sm text-muted-foreground">Generate a video to see it in your collection.</p></div></div>:
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{jobs.map(job=><VideoJobCard key={job.id} job={job} active={ACTIVE.has(job.status)} onCheck={()=>pollJob(job.id)} onReuse={()=>useAgain(job.id)} reuseDisabled={busy||uploading}/>)}</div>}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{jobs.map(job=><VideoJobCard key={job.id} job={job} active={ACTIVE.has(job.status)} onCheck={()=>pollJob(job.id)} onReuse={()=>loadPreviousDraft(job.id)} reuseDisabled={busy||uploading}/>)}</div>}
       </section>
     </div>
   );
