@@ -35,16 +35,20 @@ function resultVideoUrl(result: unknown) {
 
 async function shapeJob(row: Record<string, unknown>) {
   let downloadUrl: string | null = null;
+  let mediaAssetId: string | null = null;
   if (row.status === 'ready' && typeof row.media_asset_id === 'string') {
     const { data: asset, error } = await adminClient().from('media_assets').select('storage_key')
       .eq('id',row.media_asset_id).eq('user_id',row.user_id).eq('kind','video').eq('status','ready').maybeSingle();
     if (error) throw error;
-    if (asset) downloadUrl = await signedDownloadUrl(asset.storage_key,300);
+    if (asset) {
+      mediaAssetId = row.media_asset_id;
+      downloadUrl = await signedDownloadUrl(asset.storage_key,300);
+    }
   }
   return {
     id:row.id,status:row.status,model:row.model,prompt:row.prompt,config:row.config,
     error:row.error,creditsCharged:row.credits_charged,createdAt:row.created_at,
-    updatedAt:row.updated_at,completedAt:row.completed_at,downloadUrl,
+    updatedAt:row.updated_at,completedAt:row.completed_at,mediaAssetId,downloadUrl,
   };
 }
 
