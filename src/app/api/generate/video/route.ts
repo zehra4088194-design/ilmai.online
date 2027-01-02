@@ -46,6 +46,8 @@ export const GET = handle(async () => {
       id:row.id,status:row.status,model:row.model,prompt:row.prompt,config:row.config,
       error:row.error,creditsCharged:row.credits_charged,createdAt:row.created_at,
       completedAt:row.completed_at,
+      // Additive web preview identifier; existing native clients retain their signed URL.
+      mediaAssetId:row.status==='ready'&&typeof row.media_asset_id==='string'&&urls.has(row.media_asset_id)?row.media_asset_id:null,
       downloadUrl:typeof row.media_asset_id==='string'?urls.get(row.media_asset_id)??null:null,
     })),
   },{headers:{'Cache-Control':'private, no-store'}});
