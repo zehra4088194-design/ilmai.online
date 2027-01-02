@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ImageIcon, Search, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, ImageIcon, Search, Sparkles, Download, Expand, Loader2, X } from 'lucide-react';
 
 type MediaModel = {id:string;name:string;description:string;provider?:string};
 
@@ -80,4 +80,39 @@ export function MediaChoice({label,options,value,onChange,disabled,allowDefault=
       {[...(allowDefault?['']:[]),...options].map(option=><button key={option} type="button" aria-pressed={value===option} onClick={()=>onChange(option)} className={'min-h-[40px] rounded-xl border px-3 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 '+(option===value?'border-primary bg-primary/10':'border-border bg-card hover:bg-muted')}>{option===''?'Auto':format(option)}</button>)}
     </div>
   </fieldset>;
+}
+
+type GalleryAsset={id:string;mime:string;sizeBytes:number;createdAt:string};
+export function mediaContentUrl(id:string,download=false){
+  return '/api/media/'+encodeURIComponent(id)+'/content'+(download?'?download=1':'');
+}
+function GalleryImage({asset,className}:{asset:GalleryAsset;className:string}){
+  const [failed,setFailed]=useState(false);
+  return failed?<div role="status" className={'grid place-items-center bg-muted p-4 text-center text-xs text-muted-foreground '+className}><div><ImageIcon className="mx-auto mb-2 h-7 w-7"/><p>Preview unavailable</p><button type="button" className="btn-ghost mt-1 text-xs" onClick={()=>setFailed(false)}>Retry preview</button></div></div>:
+    // Authenticated, same-origin image content; never expose a storage-provider URL.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={mediaContentUrl(asset.id)} alt="Generated image" loading="lazy" className={className} onError={()=>setFailed(true)}/>;
+}
+export function GeneratedImageGallery({assets,busy}:{assets:readonly GalleryAsset[];busy:boolean}){
+  const [preview,setPreview]=useState<GalleryAsset|null>(null);
+  const dialog=useRef<HTMLDialogElement>(null);
+  const titleId=useId();
+  useEffect(()=>{if(preview&&!dialog.current?.open)dialog.current?.showModal();},[preview]);
+  function close(){dialog.current?.close();setPreview(null);}
+  return <section className="min-w-0 space-y-4 rounded-3xl border border-border bg-card p-4 sm:p-6">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-bold">Your creations</h3><p className="mt-1 text-xs text-muted-foreground">Generated images are saved to your private Library.</p></div>{assets.length>0&&<span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold">{assets.length} {assets.length===1?'image':'images'}</span>}</div>
+    {busy&&<div role="status" className="flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4"><Loader2 className="h-6 w-6 animate-spin text-primary"/><div><p className="text-sm font-semibold">Creating your image…</p><p className="text-xs text-muted-foreground">It will appear here when ready.</p></div></div>}
+    {!busy&&!assets.length&&<div className="grid min-h-48 place-items-center rounded-2xl border border-dashed border-border bg-muted/20 p-6 text-center"><div><span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-primary/10 text-primary"><ImageIcon className="h-7 w-7"/></span><p className="font-semibold">A canvas for your imagination</p><p className="mt-1 text-sm text-muted-foreground">Generate your first image to start your collection.</p></div></div>}
+    {assets.length>0&&<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {assets.map(asset=><article key={asset.id} className="group min-w-0 overflow-hidden rounded-2xl border border-border bg-background">
+        <div className="relative bg-muted/60"><GalleryImage asset={asset} className="aspect-[4/3] w-full object-contain"/><button type="button" className="absolute bottom-2 right-2 grid h-10 w-10 place-items-center rounded-xl border border-border bg-card/95 text-foreground shadow-sm transition hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Preview generated image" onClick={()=>setPreview(asset)}><Expand className="h-4 w-4"/></button></div>
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3"><div><p className="text-xs font-semibold">{asset.mime.replace(/^image\//,'').toUpperCase()}</p><p className="text-[11px] text-muted-foreground">{(asset.sizeBytes/1024/1024).toFixed(1)} MB</p></div><a className="btn-outline text-xs" href={mediaContentUrl(asset.id,true)} download><Download className="h-4 w-4"/>Download</a></div>
+      </article>)}
+    </div>}
+    {preview&&<dialog ref={dialog} aria-labelledby={titleId} onCancel={()=>setPreview(null)} onClose={()=>setPreview(null)}
+      className="m-auto w-[min(94vw,64rem)] max-w-none rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/70">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3 sm:p-4"><h4 id={titleId} className="text-sm font-semibold">Image preview</h4><div className="flex items-center gap-2"><a className="btn-outline text-xs" href={mediaContentUrl(preview.id,true)} download><Download className="h-4 w-4"/>Download</a><button type="button" aria-label="Close image preview" onClick={close} className="btn-ghost h-10 w-10 !p-0"><X className="h-5 w-5"/></button></div></div>
+      <GalleryImage key={preview.id} asset={preview} className="max-h-[72vh] w-full object-contain"/>
+    </dialog>}
+  </section>;
 }
