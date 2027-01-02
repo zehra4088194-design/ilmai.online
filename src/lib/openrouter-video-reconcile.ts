@@ -74,20 +74,28 @@ export async function reconcileOpenRouterVideo(job:Record<string,unknown>) {
   const claimed=await claimQuery.select('id').maybeSingle();
   if(claimed.error)throw claimed.error;
   if(!claimed.data)return fresh();
+  let phase:'transfer'|'insert'|'link'|'settle'='transfer';
   try {
     const content='https://openrouter.ai/api/v1/videos/'+job.provider_job_id+'/content?index=0';
-    if(!Array.isArray(provider.unsigned_urls)||!provider.unsigned_urls.includes(content))throw new HttpError(502,'Provider returned no trusted video content');
+    if(!Array.isArray(provider.unsigned_urls)||!provider.unsigned_urls.includes(content))throw new HttpError(502,'Provider returned no trusted video content','media_source_invalid');
     const downloaded=await transferOpenRouterVideo(userId,content,150*1024*1024);
+    phase='insert';
     const inserted=await db.from('media_assets').insert({user_id:userId,kind:'video',storage_key:downloaded.storageKey,mime:downloaded.mime,size_bytes:downloaded.sizeBytes,prompt:job.prompt,model:job.model,status:'pending',meta:{video_job_id:id,provider:'openrouter',provider_job_id:job.provider_job_id,provider_usage:received}}).select('id').single();
     if(inserted.error)throw inserted.error; // write outcome could be uncertain
+    phase='link';
     const stored=await db.from('video_jobs').update({status:'storing',media_asset_id:inserted.data.id,updated_at:new Date().toISOString()}).eq('id',id).eq('user_id',userId).eq('status','downloading').select('id').maybeSingle();
     if(stored.error)throw stored.error;
     if(!stored.data){await db.from('media_assets').delete().eq('id',inserted.data.id).eq('user_id',userId);await deleteObject(downloaded.storageKey).catch(()=>undefined);return fresh()}
+    phase='settle';
     return await complete(inserted.data.id);
   }catch(error){
     // Keep evidence and retry transfer, not generation. The bounded hold stays
     // protected until definitive provider outcome or reconciliation deadline.
-    await db.from('video_jobs').update({status:'processing',error:'Video storage/settlement requires retry',updated_at:new Date().toISOString()}).eq('id',id).eq('user_id',userId).eq('status','downloading');
+    const safeCodes=['media_source_invalid','media_source_failed','media_source_length_invalid','media_source_too_large','media_source_signature_invalid','media_source_incomplete','media_storage_invalid','media_storage_failed','media_storage_mismatch','media_transfer_source_failed','media_transfer_spool_failed','media_transfer_sign_failed','media_transfer_upload_failed','media_transfer_head_failed'] as const;
+    const reason=error instanceof HttpError?safeCodes.find(code=>code===error.code):undefined;
+    const diagnostic=reason??('media_video_'+phase+'_failed');
+    console.warn('[openrouter-video-reconcile]',{id,reason:diagnostic});
+    await db.from('video_jobs').update({status:'processing',error:'Video storage/settlement requires retry ('+diagnostic+')',updated_at:new Date().toISOString()}).eq('id',id).eq('user_id',userId).eq('status','downloading');
     throw error;
   }
 }

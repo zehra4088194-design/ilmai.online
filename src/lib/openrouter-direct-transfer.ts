@@ -27,6 +27,7 @@ export async function transferOpenRouterVideo(userId: string, sourceUrl: string,
   let dir: string | undefined;
   let key: string | undefined;
   let uploaded = false;
+  let stage: 'source'|'spool'|'sign'|'upload'|'head'='source';
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     const response = await openRouterMediaFetch({userId, path: match[1], method: 'GET', signal});
@@ -37,16 +38,20 @@ export async function transferOpenRouterVideo(userId: string, sourceUrl: string,
       throw new HttpError(502, 'OpenRouter video content is unavailable', 'media_source_failed');
     }
     reader = response.body.getReader();
-    const rawLength = response.headers.get('content-length') ?? '';
-    const size = Number(rawLength);
-    if (!/^[1-9][0-9]*$/.test(rawLength) || !Number.isSafeInteger(size) || size < 4 ||
+    // A streaming authenticated content endpoint can omit Content-Length.
+    // Measure the complete private spool in that case; a present malformed or
+    // contradictory length is still rejected, as is any encoded response.
+    const rawLength = response.headers.get('content-length');
+    const declaredSize = rawLength===null ? null : Number(rawLength);
+    if ((rawLength!==null&&(!/^[1-9][0-9]*$/.test(rawLength)||!Number.isSafeInteger(declaredSize)||Number(declaredSize)<4)) ||
         (response.headers.get('content-encoding') ?? 'identity').toLowerCase() !== 'identity')
-      throw new HttpError(502, 'OpenRouter did not provide valid video length', 'media_source_length_invalid');
-    if (size > maxBytes) throw new HttpError(413, 'Generated video exceeds the storage limit', 'media_source_too_large');
+      throw new HttpError(502, 'OpenRouter provided an invalid video length or encoding', 'media_source_length_invalid');
+    if (declaredSize!==null&&declaredSize>maxBytes) throw new HttpError(413, 'Generated video exceeds the storage limit', 'media_source_too_large');
+    stage='spool';
     dir = await mkdtemp(join(tmpdir(), 'ilmai-video-'));
     const filePath = join(dir, 'content');
     const file = await open(filePath, 'wx', 0o600);
-    const prefix = Buffer.alloc(Math.min(size, 16));
+    const prefix = Buffer.alloc(Math.min(declaredSize??16, 16));
     let total = 0;
     let mime: 'video/mp4' | 'video/webm' | null = null;
     try {
@@ -54,7 +59,7 @@ export async function transferOpenRouterVideo(userId: string, sourceUrl: string,
         signal.throwIfAborted();
         const { value, done } = await reader.read();
         if (done) break;
-        if (value.byteLength > size - total) throw new HttpError(413, 'Generated video exceeds its declared size', 'media_source_too_large');
+        if (value.byteLength > (declaredSize??maxBytes) - total) throw new HttpError(413, 'Generated video exceeds its declared size', 'media_source_too_large');
         if (total < prefix.length) prefix.set(value.subarray(0, prefix.length - total), total);
         if (total + value.byteLength >= prefix.length && !mime) {
           mime = videoMime(prefix);
@@ -67,18 +72,25 @@ export async function transferOpenRouterVideo(userId: string, sourceUrl: string,
         }
         total += value.byteLength;
       }
-      if (total !== size || !mime) throw new HttpError(502, 'Generated video download was incomplete', 'media_source_incomplete');
+      if(declaredSize!==null&&total!==declaredSize)throw new HttpError(502,'Generated video download was incomplete','media_source_incomplete');
+      // A short but valid WebM/MP4 prefix can arrive only at EOF.
+      mime ??= videoMime(prefix.subarray(0,Math.min(total,prefix.length)));
+      if(total<4||!mime)throw new HttpError(502,'OpenRouter returned an invalid video file signature','media_source_signature_invalid');
+      if(signal.aborted)throw new HttpError(502,'Video transfer timed out','media_source_incomplete');
     } finally { await file.close(); }
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
     reader = undefined;
     signal.throwIfAborted();
+    const size=total;
     key = `generated/${userId}/video/${randomUUID()}.${mime === 'video/mp4' ? 'mp4' : 'webm'}`;
     // Use the existing private B2 signing helper, not arbitrary upstream URLs.
+    stage='sign';
     const url = new URL(await signedGeneratedUploadUrl(key, mime, 300));
     if (url.protocol !== 'https:' || !url.hostname.endsWith('.backblazeb2.com') ||
         url.username || url.password || url.port || url.hash || !url.searchParams.has('X-Amz-Signature'))
       throw new HttpError(502, 'Private video storage target is invalid', 'media_storage_invalid');
+    stage='upload';
     const body = createReadStream(filePath, { signal });
     try {
       const options = {
@@ -91,6 +103,7 @@ export async function transferOpenRouterVideo(userId: string, sourceUrl: string,
     } finally { body.destroy(); }
     // A lost or incorrect storage response is treated as uncertain; remove only
     // this random object. Never claim settlement or persistence without a match.
+    stage='head';
     const head = await headObject(key);
     if (head.ContentLength !== size || head.ContentType !== mime || head.ContentEncoding)
       throw new HttpError(502, 'Private video storage metadata did not match', 'media_storage_mismatch');
@@ -102,7 +115,7 @@ export async function transferOpenRouterVideo(userId: string, sourceUrl: string,
       'media_source_incomplete','media_storage_invalid','media_storage_failed','media_storage_mismatch',
     ].includes(error.code ?? '')) throw error;
     // No raw HTTP/SDK errors, URLs, filesystem paths or credential data escape.
-    throw new HttpError(502, 'Could not safely store the generated OpenRouter video', 'media_transfer_failed');
+    throw new HttpError(502,'Could not safely store the generated OpenRouter video',`media_transfer_${stage}_failed`);
   } finally {
     if (reader) {
       await reader.cancel().catch(() => undefined);
