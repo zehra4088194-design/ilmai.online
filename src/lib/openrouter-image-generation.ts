@@ -8,7 +8,7 @@ import { reserveGeneration, releaseGeneration } from '@/lib/generations';
 import { allowedMediaModel, imageOptions, safeRange, openRouterImages, mediaChargePolicy, providerPolicy, requireMediaQuote } from './openrouter-media';
 import { actualMediaCharge, imageUsd } from './openrouter-media-pricing';
 import { openRouterMediaFetch } from './openrouter-direct';
-import { mediaRejection } from './media-diagnostics';
+import { mediaRejection, safeImageRequestOptions } from './media-diagnostics';
 
 type ImageBody={requestId:string;maxCredits?:number;prompt:string;negativePrompt?:string;model?:string;aspectRatio?:string;resolution?:string;quality?:string;outputFormat?:string;background?:string;count:number;referenceAssetIds:string[]};
 const object=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
@@ -60,9 +60,10 @@ export async function generateOpenRouterImage(userId:string,isAdmin:boolean,conf
   try{expectedUsd=imageUsd(model.pricing,1,references.length,resolution)}catch{throw new HttpError(400,'This image option has no verified price')}
   const quote=requireMediaQuote(expectedUsd,policy);
   if(body.maxCredits===undefined||quote.reservedCredits>body.maxCredits)throw new HttpError(409,"Image price changed or request has no confirmed quote. Refresh the model catalogue.", "media_quote_changed");
+  const requestOptions=safeImageRequestOptions(model.provider,options,references.length);
   const id=await reserveGeneration({userId,isAdmin,kind:'image',key:body.requestId,maxCredits:quote.reservedCredits});
   const mark=async(details:Record<string,unknown>)=>{
-    const r=await db.schema('wallet').from('generation_requests').update({result:{provider:'openrouter',model:model.id,quote,...details}}).eq('id',id).eq('user_id',userId).eq('status','reserved').select('id').maybeSingle();
+    const r=await db.schema('wallet').from('generation_requests').update({result:{provider:'openrouter',model:model.id,quote,requestOptions,...details}}).eq('id',id).eq('user_id',userId).eq('status','reserved').select('id').maybeSingle();
     if(r.error||!r.data)throw new HttpError(503,'Image reservation is no longer active');
   };
   try{
@@ -71,7 +72,7 @@ export async function generateOpenRouterImage(userId:string,isAdmin:boolean,conf
     await mark({mediaStatus:'submitting'});
   }catch(error){await releaseGeneration(id,userId);throw error}
   const started=Date.now();
-  // Only the signed Worker sees the provider key. No paid fallback; no automatic
+  // Dedicated server-side transport sees the provider key. No paid fallback; no automatic
   // resubmit after a timeout or ambiguous upstream error.
   const input={model:model.id,prompt:body.prompt+(body.negativePrompt?'\nAvoid: '+body.negativePrompt:''),n:1,...Object.fromEntries(Object.entries(options).filter(([,v])=>v!==undefined)), ...(references.length?{input_references:references.map(r=>({type:'image_url',image_url:{url:r.image_url}}))}:{}), provider:providerPolicy(model)};
   let response:Response;
@@ -80,8 +81,8 @@ export async function generateOpenRouterImage(userId:string,isAdmin:boolean,conf
   if(!response.ok){
     if([400,401,402,403,404,405,413,415,422,429].includes(response.status)){
       const rejection=await mediaRejection(response,'image');
-      console.warn('[openrouter-media-rejected]',{id,kind:'image',providerStatus:rejection.status,reason:rejection.code,...rejection.keyDiagnostic});
-      try{await mark({mediaStatus:'rejected',reason:rejection.code,providerStatus:rejection.status,...rejection.keyDiagnostic})}
+      console.warn('[openrouter-media-rejected]',{id,kind:'image',providerStatus:rejection.status,reason:rejection.code,...rejection.keyDiagnostic,...rejection.parameterDiagnostic});
+      try{await mark({mediaStatus:'rejected',reason:rejection.code,providerStatus:rejection.status,...rejection.keyDiagnostic,...rejection.parameterDiagnostic})}
       finally{await releaseGeneration(id,userId)}
       throw rejection.error;
     }

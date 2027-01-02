@@ -1,7 +1,7 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 const io=vi.hoisted(()=>({fetch:vi.fn()}));
 vi.mock('@/lib/openrouter-direct',()=>({openRouterMediaFetch:io.fetch}));
-import {mediaRejection,readMediaHealth} from '@/lib/media-diagnostics';
+import {mediaRejection,readMediaHealth,safeImageRequestOptions} from '@/lib/media-diagnostics';
 describe('safe media diagnostics',()=>{
   beforeEach(()=>vi.resetAllMocks());
   it('returns bounded and classified, never raw provider messages',async()=>{
@@ -27,6 +27,16 @@ describe('safe media diagnostics',()=>{
     }
     const unrelated=await mediaRejection(Response.json({error:'other',reason:'provider_auth_failed',providerStatus:401},{status:403}),'image');
     expect(unrelated.keyDiagnostic).toEqual({});
+  });
+  it('records only known image option values and structured error field names',async()=>{
+    expect(safeImageRequestOptions('seed',{resolution:'2K',aspect_ratio:'1:1',prompt:'private prompt',quality:'private-token'},0)).toEqual({provider:'seed',resolution:'2K',aspect_ratio:'1:1',referenceCount:0,count:1});
+    expect(safeImageRequestOptions('private-token',{resolution:'private-token'},-1)).toEqual({count:1});
+    const r=await mediaRejection(Response.json({error:{param:'resolution',message:'private prompt',metadata:{raw:'secret'}}},{status:400}),'image');
+    expect(r.parameterDiagnostic).toEqual({mediaProviderParameter:'resolution'});
+    expect(r.error.message).not.toContain('resolution');
+    expect(JSON.stringify(r)).not.toContain('private prompt');
+    const invalid=await mediaRejection(Response.json({error:{param:'private-token',metadata:{param:'signed-url'}}},{status:400}),'image');
+    expect(invalid.parameterDiagnostic).toEqual({});
   });
   it('reports only validated health state, no credentials and no paid submission',async()=>{
     io.fetch.mockResolvedValueOnce(Response.json({ready:true,workerLimitUsd:2,providerLimitUsd:2,key:'never-return'}));

@@ -38,9 +38,32 @@ export async function mediaRejection(response:Response, kind:'image'|'video') {
     ? MEDIA_HEALTH_REASONS.find(v=>v===root.reason&&v!=='ready'&&v!=='health_unreachable'&&v!=='diagnostic_unavailable'):undefined;
   const upstream=root.providerStatus;
   const keyDiagnostic=reason?{mediaKeyReason:reason,...(typeof upstream==='number'&&Number.isInteger(upstream)&&upstream>=100&&upstream<=599?{mediaKeyProviderStatus:upstream}:{})}:{};
-  return {status,code,keyDiagnostic,error:new HttpError(http,message,code)};
+  // Provider error messages/raw metadata may contain prompts or credentials. Only
+  // exact schema-known field names are retained from structured parameter fields.
+  const parameter=code==='media_provider_parameters'?
+    IMAGE_REQUEST_FIELDS.find(field=>field===err.param||field===meta.param):undefined;
+  const parameterDiagnostic=parameter?{mediaProviderParameter:parameter}:{};
+  return {status,code,keyDiagnostic,parameterDiagnostic,error:new HttpError(http,message,code)};
 }
 
+const IMAGE_REQUEST_FIELDS=['model','prompt','resolution','aspect_ratio','size','quality','output_format','background','n','input_references','provider','response_format','seed'] as const;
+const IMAGE_OPTION_VALUES:Readonly<Record<string,readonly string[]>>={
+  resolution:['512','768','1K','1.5K','2K','2.5K','3.5K','4K','8K'],
+  aspect_ratio:['1:1','1:2','2:1','2:3','3:2','3:4','4:3','4:5','5:4','9:16','16:9','9:19.5','19.5:9','9:20','20:9','9:21','21:9','auto','1:4','4:1','1:8','8:1'],
+  quality:['auto','low','medium','high','xhigh','max'],output_format:['png','jpeg','webp'],background:['auto','transparent','opaque'],
+};
+/** Safe server-only request snapshot. Never retain arbitrary provider metadata,
+ * user text, signed URLs or unrecognized option values. */
+export function safeImageRequestOptions(provider:string,options:Record<string,string|undefined>,references:number){
+  const pinned=['seed','alibaba','recraft','sourceful'].find(v=>v===provider);
+  const safe:Record<string,string|number>={count:1};
+  if(pinned)safe.provider=pinned;
+  if(Number.isSafeInteger(references)&&references>=0&&references<=4)safe.referenceCount=references;
+  for(const [key,values] of Object.entries(IMAGE_OPTION_VALUES)){
+    const value=options[key];if(value!==undefined&&values.includes(value))safe[key]=value;
+  }
+  return safe;
+}
 export const MEDIA_HEALTH_REASONS=['ready','media_key_missing','media_key_matches_chat','worker_cap_invalid','provider_unreachable','media_key_format_invalid','media_request_aborted','provider_fetch_timeout','provider_fetch_aborted','provider_fetch_type_error','provider_redirect_rejected','provider_auth_failed','provider_http_error','provider_response_invalid','provider_management_key','provider_limit_missing','provider_limit_above_cap','provider_reset_not_daily','provider_remaining_invalid','provider_budget_exhausted','health_unreachable','diagnostic_unavailable'] as const;
 export type MediaHealthReason=typeof MEDIA_HEALTH_REASONS[number];
 export type MediaHealth={status:'ready'|'not-ready'|'unreachable';reason:MediaHealthReason;workerLimitUsd:number|null;providerLimitUsd:number|null;providerRemainingUsd:number|null;providerReset:'daily'|'weekly'|'monthly'|'none'|'unknown';providerStatus:number|null};
