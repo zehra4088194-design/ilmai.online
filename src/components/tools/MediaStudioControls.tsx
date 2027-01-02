@@ -18,8 +18,8 @@ export function ratioPreview(ratio:string){
   const scale=28/Math.max(w,h);
   return {width:Math.max(10,w*scale),height:Math.max(10,h*scale)};
 }
-export function ModelPicker({models,value,onChange,disabled,loading,label='Image model'}:{
-  models:readonly MediaModel[];value:string;onChange:(value:string)=>void;disabled?:boolean;loading?:boolean;label?:string;
+export function ModelPicker({models,value,onChange,disabled,loading,label='Image model',mediaKind='image'}:{
+  models:readonly MediaModel[];value:string;onChange:(value:string)=>void;disabled?:boolean;loading?:boolean;label?:string;mediaKind?:'image'|'video';
 }){
   const uid=useId(),trigger=useRef<HTMLButtonElement>(null),search=useRef<HTMLInputElement>(null),root=useRef<HTMLDivElement>(null);
   const [open,setOpen]=useState(false),[query,setQuery]=useState('');
@@ -40,11 +40,11 @@ export function ModelPicker({models,value,onChange,disabled,loading,label='Image
       className="flex w-full min-w-0 items-center gap-3 rounded-2xl border border-border bg-card px-3 py-3 text-left transition hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
       onClick={()=>{if(open)close();else{setQuery('');setOpen(true);}}}>
       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Sparkles aria-hidden="true" className="h-5 w-5"/></span>
-      <span id={uid+'-value'} className="min-w-0 flex-1"><span className="block truncate text-sm font-bold">{loading?'Loading models…':selected?.name||'Choose a model'}</span><span className="block truncate text-xs text-muted-foreground">{selected?providerName(selected):'Available image models'}</span></span>
+      <span id={uid+'-value'} className="min-w-0 flex-1"><span className="block truncate text-sm font-bold">{loading?'Loading models…':selected?.name||'Choose a model'}</span><span className="block truncate text-xs text-muted-foreground">{selected?providerName(selected):'Available '+mediaKind+' models'}</span></span>
       <ChevronDown aria-hidden="true" className={'h-4 w-4 shrink-0 text-muted-foreground transition '+(open&&!unavailable?'rotate-180':'')}/>
     </button>
     {open&&!unavailable&&<div id={uid+'-panel'} className="rounded-2xl border border-border bg-card p-2 shadow-lg">
-      <label className="flex items-center gap-2 rounded-xl bg-muted/60 px-3 py-2.5"><Search aria-hidden="true" className="h-4 w-4 text-muted-foreground"/><input ref={search} aria-label="Search image models" className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder="Search models or providers" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      <label className="flex items-center gap-2 rounded-xl bg-muted/60 px-3 py-2.5"><Search aria-hidden="true" className="h-4 w-4 text-muted-foreground"/><input ref={search} aria-label={'Search '+mediaKind+' models'} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder="Search models or providers" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <div className="mt-2 max-h-64 space-y-1 overflow-y-auto overscroll-contain" role="group" aria-label="Available models">
         {filtered.map(model=><button key={model.id} type="button" aria-pressed={model.id===value} onClick={()=>{onChange(model.id);close()}} className={'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '+(model.id===value?'bg-primary/10 text-foreground':'hover:bg-muted')}>
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-background"><ImageIcon aria-hidden="true" className="h-4 w-4"/></span>
