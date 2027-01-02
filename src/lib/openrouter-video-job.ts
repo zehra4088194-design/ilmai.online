@@ -80,7 +80,7 @@ export async function submitPendingVideo(job:Record<string,unknown>,userId:strin
     // 409 and 5xx may hide accepted jobs: leave the protected hold in place.
     if(initial&&[400,401,402,403,404,413,422,429].includes(response.status)){
       const rejection=await mediaRejection(response,'video');
-      console.warn('[openrouter-media-rejected]',{id,kind:'video',providerStatus:rejection.status,reason:rejection.code});
+      console.warn('[openrouter-media-rejected]',{id,kind:'video',providerStatus:rejection.status,reason:rejection.code,...rejection.keyDiagnostic});
       const failed=await db.rpc('fail_video_job',{p_job:id,p_user:userId,p_status:'failed',p_error:rejection.code+' ('+rejection.status+')'});
       if(failed.error)throw failed.error;
       throw rejection.error;
