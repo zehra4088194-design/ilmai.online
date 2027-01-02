@@ -24,27 +24,27 @@ type Health={status:'ready'|'not-ready'|'unreachable';reason?:string;workerLimit
 type CatalogueStatus='available'|'rate-limited'|'unavailable';
 type CatalogResponse = { image: MediaAdminModel[]; video: MediaAdminModel[]; refreshedAt: string; providers?:Record<MediaMode,string>; mediaHealth?:Health|null;catalogueStatus?:Record<MediaMode,CatalogueStatus> };
 const healthDetail:Record<string,string>={
-  media_key_missing:'Dedicated media secret binding is missing in the deployed Worker.',
+  media_key_missing:'Dedicated media server-only secret is missing in the Online server.',
   media_key_matches_chat:'Media and chat key bindings contain the same credential. Use a distinct media inference key.',
-  worker_cap_invalid:'The deployed Worker does not have a valid approved media cap.',
-  provider_unreachable:'The Worker could not reach OpenRouter’s read-only key endpoint. No inference was attempted.',
+  worker_cap_invalid:'The Online server does not have a valid approved media cap.',
+  provider_unreachable:'The Online server could not reach OpenRouter’s read-only key endpoint. No inference was attempted.',
   media_key_format_invalid:'The media secret contains whitespace or control characters. Re-enter the exact key securely; it was not altered.',
   media_request_aborted:'The requesting client cancelled before a paid provider request.',
   provider_fetch_timeout:'The independent read-only OpenRouter key check timed out.',
   provider_fetch_aborted:'The read-only OpenRouter key check was aborted.',
-  provider_fetch_type_error:'The Worker failed to start or complete the read-only key request. Check deployed credential formatting and connectivity.',
+  provider_fetch_type_error:'The Online server failed to start or complete the read-only key request. Check deployed credential formatting and connectivity.',
   provider_redirect_rejected:'The key endpoint returned a redirect. No redirect was followed and no paid request was sent.',
-  provider_auth_failed:'OpenRouter rejected the deployed media credential. Check the media secret binding in the deployed Worker.',
+  provider_auth_failed:'OpenRouter rejected the deployed media credential. Check the media secret binding in the Online server.',
   provider_http_error:'OpenRouter’s key-metadata endpoint returned an error. Check its reported HTTP status.',
   provider_response_invalid:'OpenRouter did not return valid key-limit metadata. Generation remains blocked until it can be verified.',
   provider_management_key:'The deployed credential is a management key, not an inference API key.',
   provider_limit_missing:'The deployed key has no positive spending limit.',
-  provider_limit_above_cap:'The deployed key limit is higher than the approved Worker cap. Generation remains blocked.',
+  provider_limit_above_cap:'The deployed key limit is higher than the approved server cap. Generation remains blocked.',
   provider_reset_not_daily:'The deployed key’s spending limit does not reset daily.',
   provider_remaining_invalid:'OpenRouter did not return a valid remaining amount for this key’s limit.',
   provider_budget_exhausted:'The key’s daily limit has no remaining spend.',
-  health_unreachable:'The authenticated key health check could not reach the Worker. Check the deployed Worker and retry.',
-  diagnostic_unavailable:'The Worker did not attest the required daily limit. Redeploy the updated Worker for the detailed read-only diagnosis.',
+  health_unreachable:'The authenticated key health check could not reach the Worker. Check the Online server and retry.',
+  diagnostic_unavailable:'The Online server did not attest the required daily limit. Redeploy the updated Online web service for the detailed read-only diagnosis.',
 };
 
 export function MediaModelsAdmin() {
@@ -151,9 +151,9 @@ export function MediaModelsAdmin() {
       {catalog.mediaHealth && (
         <div className="card space-y-1 p-3 text-sm">
           <p className="font-semibold">Dedicated OpenRouter media key: {catalog.mediaHealth.status==='ready'?'Daily budget verified':catalog.mediaHealth.status==='not-ready'?'Not ready':'Health check unavailable'}</p>
-          <p className="text-muted-foreground">{catalog.mediaHealth.status==='ready'?'Verified daily key cap and Worker ceiling. This is not a generation test.':healthDetail[catalog.mediaHealth.reason??'diagnostic_unavailable']??healthDetail.diagnostic_unavailable}</p>
+          <p className="text-muted-foreground">{catalog.mediaHealth.status==='ready'?'Verified daily key cap and server ceiling. This is not a generation test.':healthDetail[catalog.mediaHealth.reason??'diagnostic_unavailable']??healthDetail.diagnostic_unavailable}</p>
           <p className="text-xs text-muted-foreground">
-            {catalog.mediaHealth.workerLimitUsd!==null&&'Worker cap: $'+catalog.mediaHealth.workerLimitUsd+' · '}
+            {catalog.mediaHealth.workerLimitUsd!==null&&'server cap: $'+catalog.mediaHealth.workerLimitUsd+' · '}
             {catalog.mediaHealth.providerLimitUsd!==null&&'Provider key cap: $'+catalog.mediaHealth.providerLimitUsd+' · '}
             {catalog.mediaHealth.providerRemainingUsd!=null&&'Key remaining: $'+catalog.mediaHealth.providerRemainingUsd+' · '}
             {catalog.mediaHealth.providerReset&&catalog.mediaHealth.providerReset!=='unknown'&&'Reset: '+catalog.mediaHealth.providerReset+' · '}
@@ -184,7 +184,7 @@ export function MediaModelsAdmin() {
           <div className="rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm">
             <p className="font-semibold">Media catalogue unavailable</p>
             <p className="mt-1 text-muted-foreground">{error}</p>
-            <p className="mt-2 text-muted-foreground">Check the configured provider and the signed AI Router Worker, then refresh this catalogue.</p>
+            <p className="mt-2 text-muted-foreground">Check the configured provider and the Coolify server media configuration, then refresh this catalogue.</p>
             <button className="btn-outline mt-3" onClick={() => load(true)} disabled={refreshing}>Try again</button>
           </div>
         )}

@@ -1,6 +1,6 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 const io=vi.hoisted(()=>({fetch:vi.fn()}));
-vi.mock('@/lib/ai-router',()=>({aiRouterFetch:io.fetch}));
+vi.mock('@/lib/openrouter-direct',()=>({openRouterMediaFetch:io.fetch}));
 import {mediaRejection,readMediaHealth} from '@/lib/media-diagnostics';
 describe('safe media diagnostics',()=>{
   beforeEach(()=>vi.resetAllMocks());
