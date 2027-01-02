@@ -20,6 +20,11 @@ describe('safe media diagnostics',()=>{
     }
     const invalid=await mediaRejection(Response.json({error:exact,reason:'provider_auth_failed',providerStatus:'secret-fixture'},{status:403}),'image');
     expect(invalid.keyDiagnostic).toEqual({mediaKeyReason:'provider_auth_failed'});
+    for(const reason of ["media_key_format_invalid","media_request_aborted","provider_fetch_timeout","provider_fetch_aborted","provider_fetch_type_error","provider_redirect_rejected"]){
+      const v=await mediaRejection(Response.json({error:exact,reason,providerStatus:302},{status:403}),'image');
+      expect(v.keyDiagnostic).toEqual({mediaKeyReason:reason,mediaKeyProviderStatus:302});
+      expect(v.error.message).not.toContain(reason);
+    }
     const unrelated=await mediaRejection(Response.json({error:'other',reason:'provider_auth_failed',providerStatus:401},{status:403}),'image');
     expect(unrelated.keyDiagnostic).toEqual({});
   });
