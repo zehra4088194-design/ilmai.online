@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { handle, HttpError, json } from '@/lib/http';
 import { requireUserApi } from '@/lib/auth';
 import { adminClient } from '@/lib/supabase/admin';
-import { signedDownloadUrl } from '@/lib/storage/b2';
 
 export const dynamic = 'force-dynamic';
 const Kind = z.enum(['all','image','video','audio','pdf','pptx','docx','file']).default('all');
@@ -31,7 +30,7 @@ export const GET = handle(async (req: NextRequest) => {
   }
 
   let request = db.from('media_assets')
-    .select('id,kind,mime,size_bytes,prompt,model,meta,status,storage_key,created_at')
+    .select('id,kind,mime,size_bytes,prompt,model,meta,status,created_at')
     .eq('user_id', profile.id).eq('status', 'ready')
     .order('created_at', { ascending: false }).limit(250);
   if (kind !== 'all') request = request.eq('kind', kind);
@@ -44,11 +43,12 @@ export const GET = handle(async (req: NextRequest) => {
   });
   return json({
     projectId,
-    assets: await Promise.all(assets.map(async (asset) => ({
+    assets: assets.map((asset) => ({
       id: asset.id, kind: asset.kind, mime: asset.mime, sizeBytes: asset.size_bytes,
       name: typeof asset.meta?.name === 'string' ? asset.meta.name : asset.prompt || asset.kind,
       prompt: asset.prompt, model: asset.model, createdAt: asset.created_at,
-      downloadUrl: await signedDownloadUrl(asset.storage_key, 300),
-    }))),
+      previewUrl: '/api/media/' + asset.id + '/content',
+      downloadUrl: '/api/media/' + asset.id + '/content?download=1',
+    })),
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 });

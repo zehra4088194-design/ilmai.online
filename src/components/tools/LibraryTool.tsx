@@ -8,7 +8,7 @@ import { useToast } from '@/components/providers';
 
 type Asset = {
   id: string; kind: string; mime: string | null; sizeBytes: number | null;
-  name: string; prompt: string | null; model: string | null; createdAt: string; downloadUrl: string;
+  name: string; prompt: string | null; model: string | null; createdAt: string; downloadUrl: string; previewUrl: string;
 };
 type Project = { id: string; name: string; status: string };
 const kinds = ['all','image','video','audio','pdf','pptx','docx','file'] as const;
@@ -23,6 +23,7 @@ export function LibraryTool() {
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<(typeof kinds)[number]>('all');
   const [busyId, setBusyId] = useState('');
+  const [failedPreviews, setFailedPreviews] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -38,6 +39,7 @@ export function LibraryTool() {
         api<{ projects: Project[] }>('/api/projects', 'GET'),
       ]);
       setAssets(library.assets ?? []);
+      setFailedPreviews(new Set());
       setProjects(projectList.projects ?? []);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not load Library'); }
     finally { setLoading(false); }
@@ -96,14 +98,21 @@ export function LibraryTool() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {assets.map((asset) => {
             const Icon = icon(asset);
+            const canPreview = asset.kind === 'image' && ['image/png','image/jpeg','image/webp','image/gif','image/avif'].includes(asset.mime ?? '');
             return <article key={asset.id} className="card min-w-0 p-3">
+              {canPreview && !failedPreviews.has(asset.id) && <div className="mb-3 overflow-hidden rounded-xl bg-accent/40">
+                {/* Private same-origin images must use the browser session, not the public Next image optimizer. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={asset.previewUrl} alt={asset.name} loading="lazy" decoding="async" className="h-48 w-full object-contain" onError={() => setFailedPreviews(previous => new Set(previous).add(asset.id))} />
+              </div>}
+              {canPreview && failedPreviews.has(asset.id) && <p className="mb-2 text-xs text-muted-foreground">Preview unavailable. Refresh or download the file.</p>}
               <div className="flex items-start gap-3">
                 <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent text-primary"><Icon className="h-5 w-5" /></div>
                 <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{asset.name}</p><p className="text-[11px] text-muted-foreground">{asset.kind.toUpperCase()} · {niceSize(asset.sizeBytes)}</p><p className="mt-1 line-clamp-2 min-h-8 text-xs text-muted-foreground">{asset.prompt || asset.model || asset.mime}</p></div>
               </div>
               <div className="mt-3 flex items-center justify-between border-t border-border pt-2"><span className="text-[11px] text-muted-foreground">{new Date(asset.createdAt).toLocaleDateString()}</span>
                 <div className="flex items-center gap-2">
-                  <a className="text-xs font-semibold text-primary underline" href={asset.downloadUrl} target="_blank" rel="noopener noreferrer">Download</a>
+                  <a className="text-xs font-semibold text-primary underline" href={asset.downloadUrl} download>Download</a>
                   {projectId && <button className="btn-ghost text-xs" disabled={!!busyId} onClick={() => addToProject(asset)}><Link2 className="h-3.5 w-3.5" /> Add</button>}
                   <button className="btn-ghost text-xs text-danger hover:bg-danger/10" disabled={!!busyId} onClick={() => deleteAsset(asset)} title="Permanently delete file"><Trash2 className="h-3.5 w-3.5" /><span className="sr-only">Delete</span></button>
                 </div>
