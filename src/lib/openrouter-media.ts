@@ -18,6 +18,16 @@ export function allowedMediaModel(id:string, config:Record<string,unknown>) {
   return validCatalogId(id)&&allowed.includes(id)&&!strings(config.disabled_models).includes(id);
 }
 export function configuredMediaIds(config:Record<string,unknown>) {return strings(config.openrouter_allowed_models).filter(id=>allowedMediaModel(id,config));}
+/** OpenRouter documents a 2K default for Seedream. Endpoint enum ordering is
+ * not a default guarantee. Preserve every advertised option, but prefer 2K
+ * for this exact reviewed pair and expose the same ordering to clients. */
+export function preferredImageParameters(id:string,provider:string,params:Record<string,Param>):Record<string,Param> {
+  if(id!=='bytedance-seed/seedream-4.5'||provider!=='seed')return params;
+  const resolution=params.resolution;
+  const values=strings(resolution?.values);
+  if(!values.includes('2K')||values[0]==='2K')return params;
+  return {...params,resolution:{...resolution,values:['2K',...values.filter(v=>v!=='2K')]}};
+}
 export function imageOptions(m:OpenRouterImage, key:string) { return strings(m.params[key]?.values); }
 export function safeRange(m:OpenRouterImage,key:string) { return m.params[key]?.type==='range' ? {min:Number(m.params[key].min),max:Number(m.params[key].max)}:null; }
 export function imageOptionsForUser(model:OpenRouterImage) {
@@ -55,7 +65,7 @@ export async function openRouterImages(userId:string,discovered?:CatalogRow[],on
     const endpoint=Array.isArray(result.endpoints)?result.endpoints.map(object).find(e=>e.provider_tag===provider):undefined;
     if (!endpoint || !Array.isArray(endpoint.pricing)) throw new Error('Provider unavailable');
     const pricing=endpoint.pricing as ImagePriceLine[];
-    const params=object(endpoint.supported_parameters) as Record<string,Param>;
+    const params=preferredImageParameters(id,provider,object(endpoint.supported_parameters) as Record<string,Param>);
     const inputs=modalityTypes(endpoint);
     const refs=params.input_references;
     if((inputs.length&&!inputs.includes('text'))||(refs?.type==='range'&&Number(refs.min)>0))throw new Error('Different input workflow required');
