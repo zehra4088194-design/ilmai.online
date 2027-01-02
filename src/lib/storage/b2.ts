@@ -214,3 +214,60 @@ export async function probeB2Storage(userId: string) {
     return { ok: steps.length === 8 && steps.every((step) => step.ok), steps };
   } finally { probeClient.destroy(); }
 }
+
+/** Stream an owned, already-validated media object's exact bytes. Never exposes
+ * signed URLs or buffers the whole object. Pin version and ETag across HEAD/GET. */
+export async function streamPrivateMedia(
+  key: string, expectedSize: number, expectedMime: string,
+  range: { start: number; end: number } | null, signal: AbortSignal,
+): Promise<ReadableStream<Uint8Array>> {
+  const start = range?.start ?? 0, end = range?.end ?? expectedSize - 1;
+  const size = end - start + 1;
+  if (!Number.isSafeInteger(expectedSize) || expectedSize <= 0 || expectedSize > 150 * 1024 * 1024 ||
+      !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || end >= expectedSize)
+    throw new HttpError(413, 'Stored media exceeds the permitted bounds', 'media_content_size');
+  const head = await storageOperation('media HeadObject', () => client().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }), { abortSignal: signal }));
+  const type = (v?: string) => v?.split(';')[0].trim().toLowerCase();
+  if (head.ContentLength !== expectedSize || type(head.ContentType) !== expectedMime || head.ContentEncoding || !head.ETag)
+    throw new HttpError(502, 'Stored media metadata did not match', 'media_content_mismatch');
+  const result = await storageOperation('media GetObject', () => client().send(new GetObjectCommand({
+    Bucket: bucket(), Key: key, IfMatch: head.ETag, VersionId: head.VersionId,
+    ...(range ? { Range: 'bytes=' + start + '-' + end } : {}),
+  }), { abortSignal: signal }));
+  if (!result.Body) throw new HttpError(502, 'Stored media could not be read', 'media_content_empty');
+  const reader = result.Body.transformToWebStream().getReader();
+  let released = false, received = 0;
+  const release = async () => {
+    if (released) return;
+    released = true;
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  };
+  if (result.ETag !== head.ETag || result.ContentLength !== size || type(result.ContentType) !== expectedMime ||
+      result.ContentEncoding || (range ? result.ContentRange !== 'bytes ' + start + '-' + end + '/' + expectedSize : !!result.ContentRange)) {
+    await release();
+    throw new HttpError(502, 'Stored media changed during download', 'media_content_mismatch');
+  }
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        signal.throwIfAborted();
+        const { value, done } = await reader.read();
+        if (done) {
+          if (received !== size) throw new Error('incomplete media stream');
+          controller.close();
+          await release();
+          return;
+        }
+        if (value.byteLength > size - received) throw new Error('oversize media stream');
+        received += value.byteLength;
+        controller.enqueue(value);
+      } catch {
+        // Never expose a raw SDK error, B2 path or credentials to the browser.
+        controller.error(new Error('Could not complete media stream'));
+        await release();
+      }
+    },
+    async cancel() { await release(); },
+  });
+}
