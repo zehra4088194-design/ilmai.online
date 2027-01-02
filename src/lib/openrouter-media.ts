@@ -1,5 +1,5 @@
 import 'server-only';
-import { aiRouterFetch } from '@/lib/ai-router';
+import { openRouterMediaFetch } from '@/lib/openrouter-direct';
 import { HttpError } from '@/lib/http';
 import { walletDb } from '@/lib/supabase/admin';
 import { IMAGE_PROVIDERS, VIDEO_PROVIDERS, imageUsd, videoUsd, mediaQuote, assertRetailCoverage, type ChargePolicy, type ImagePriceLine } from './openrouter-media-pricing';
@@ -25,7 +25,7 @@ export function imageOptionsForUser(model:OpenRouterImage) {
   return keys.filter(key=>key==='n'?!!safeRange(model,'n'):imageOptions(model,key).length>0);
 }
 export async function orMediaJson(userId:string,path:string,method:'GET'|'POST'='GET',body?:unknown,timeout=20000) {
-  const response=await aiRouterFetch({userId,path,method,body,signal:AbortSignal.timeout(timeout)});
+  const response=await openRouterMediaFetch({userId,path,method,body,signal:AbortSignal.timeout(timeout)});
   if (!response.ok) throw new HttpError(response.status>=500?503:response.status,'OpenRouter media request failed ('+response.status+')','openrouter_media_error');
   const parsed=await response.json().catch(()=>null);
   if (!parsed || typeof parsed!=='object') throw new HttpError(502,'OpenRouter returned invalid media data');
@@ -109,8 +109,7 @@ export async function openRouterAdminCatalog(userId:string,mode:CatalogMode):Pro
     const batch=await orMediaJson(userId,'/providers/media-catalogue?'+params,'GET',undefined,25000);
     discovered=catalogRows(batch,mode);metadata=object(batch.endpoints);
   }catch(error){
-    // Staged deployment compatibility: an older Worker can still return its
-    // discovery list, but never fan out or claim current review verification.
+    // Direct catalogue errors remain unavailable; no Worker fallback.
     if(!(error instanceof HttpError)||error.status!==404)throw error;
     discovered=await discoverMedia(userId,mode);metadata={};
   }

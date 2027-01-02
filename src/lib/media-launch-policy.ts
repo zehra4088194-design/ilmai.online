@@ -2,7 +2,7 @@ import { HttpError } from '@/lib/http';
 import type { FeatureFlag, FeatureKey } from '@/lib/features';
 import { getFeatureFlags, requireFeature } from '@/lib/features';
 import type { Plan } from '@/lib/auth';
-import { aiRouterFetch } from '@/lib/ai-router';
+import { openRouterMediaFetch } from '@/lib/openrouter-direct';
 
 const PILOT_TOTAL_USD = .10;
 function designatedPilot(userId: string, plan: Plan, isAdmin: boolean) {
@@ -36,11 +36,11 @@ export function mediaSubmissionConfig(feature: Pick<FeatureFlag, 'enabled' | 'co
   if (!state.enabled) throw new HttpError(403,'Paid media generation is not enabled. Catalogue preview makes no paid request.','media_paid_disabled');
   return state.pilot ? {...feature.config,openrouter_max_cost_usd:feature.config.openrouter_paid_pilot_max_usd} : feature.config;
 }
-/** Do not start a paid trial until the deployed Worker attests its distinct
- * media key and daily provider + Worker caps, and never inspect a key value. */
+/** Do not start a paid trial until the server attests its distinct
+ * media key and daily provider + server caps, and never inspect a key value. */
 export async function assertPilotReady(userId:string) {
-  const response=await aiRouterFetch({userId,path:'/providers/media-health',method:'GET',signal:AbortSignal.timeout(10000)}).catch(()=>null);
+  const response=await openRouterMediaFetch({userId,path:'/providers/media-health',method:'GET',signal:AbortSignal.timeout(10000)}).catch(()=>null);
   const data=response?.ok?await response.json().catch(()=>null):null;
   if(!data||data.ready!==true||typeof data.providerLimitUsd!=='number'||data.providerLimitUsd>PILOT_TOTAL_USD||typeof data.workerLimitUsd!=='number'||data.workerLimitUsd>PILOT_TOTAL_USD)
-    throw new HttpError(503,'Paid pilot needs a distinct verified daily media key and Worker cap of $0.10 or less','media_pilot_budget_unverified');
+    throw new HttpError(503,'Paid pilot needs a distinct verified daily media key and server cap of $0.10 or less','media_pilot_budget_unverified');
 }

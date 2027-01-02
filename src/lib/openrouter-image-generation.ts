@@ -7,7 +7,7 @@ import { validateAttachments } from '@/lib/attachments';
 import { reserveGeneration, releaseGeneration } from '@/lib/generations';
 import { allowedMediaModel, imageOptions, safeRange, openRouterImages, mediaChargePolicy, providerPolicy, requireMediaQuote } from './openrouter-media';
 import { actualMediaCharge, imageUsd } from './openrouter-media-pricing';
-import { aiRouterFetch } from './ai-router';
+import { openRouterMediaFetch } from './openrouter-direct';
 import { mediaRejection } from './media-diagnostics';
 
 type ImageBody={requestId:string;maxCredits?:number;prompt:string;negativePrompt?:string;model?:string;aspectRatio?:string;resolution?:string;quality?:string;outputFormat?:string;background?:string;count:number;referenceAssetIds:string[]};
@@ -75,7 +75,7 @@ export async function generateOpenRouterImage(userId:string,isAdmin:boolean,conf
   // resubmit after a timeout or ambiguous upstream error.
   const input={model:model.id,prompt:body.prompt+(body.negativePrompt?'\nAvoid: '+body.negativePrompt:''),n:1,...Object.fromEntries(Object.entries(options).filter(([,v])=>v!==undefined)), ...(references.length?{input_references:references.map(r=>({type:'image_url',image_url:{url:r.image_url}}))}:{}), provider:providerPolicy(model)};
   let response:Response;
-  try{response=await aiRouterFetch({userId,path:'/v1/images?ilm_media_quote_micros='+Math.ceil(quote.maxUsd*1e6-1e-8),method:'POST',body:input,signal:AbortSignal.timeout(180000)})}
+  try{response=await openRouterMediaFetch({userId,reservationId:id,path:'/v1/images?ilm_media_quote_micros='+Math.ceil(quote.maxUsd*1e6-1e-8),method:'POST',body:input,signal:AbortSignal.timeout(180000)})}
   catch{await mark({mediaStatus:'reconciliation_required',reason:'submit_unknown'});throw new HttpError(503,'Image provider result is uncertain; do not retry this request. Contact support.')}
   if(!response.ok){
     if([400,401,402,403,404,405,413,415,422,429].includes(response.status)){

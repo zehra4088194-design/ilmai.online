@@ -1,9 +1,9 @@
 import { afterEach,describe,expect,it,vi } from 'vitest';
 vi.mock('@/lib/features',()=>({requireFeature:vi.fn(),getFeatureFlags:vi.fn()}));
-vi.mock('@/lib/ai-router',()=>({aiRouterFetch:vi.fn()}));
+vi.mock('@/lib/openrouter-direct',()=>({openRouterMediaFetch:vi.fn()}));
 import {mediaLaunch,mediaSubmissionConfig,requireMediaFeature,assertPilotReady} from '@/lib/media-launch-policy';
 import {getFeatureFlags,requireFeature} from '@/lib/features';
-import {aiRouterFetch} from '@/lib/ai-router';
+import {openRouterMediaFetch} from '@/lib/openrouter-direct';
 const id='11111111-1111-4111-8111-111111111111';
 const f={key:'image_generation',enabled:false,visible:true,coming_soon:true,config:{media_provider:'openrouter',openrouter_max_cost_usd:.1,openrouter_paid_pilot_enabled:true,openrouter_paid_pilot_max_usd:.01}};
 afterEach(()=>vi.unstubAllEnvs());
@@ -35,10 +35,10 @@ describe('paid media launch boundary',()=>{
  });
  it('rejects stale or missing key attestation and >10 cent Worker/provider cap',async()=>{
   for(const data of [{ready:false},{ready:true,providerLimitUsd:.1,workerLimitUsd:2},{ready:true,providerLimitUsd:2,workerLimitUsd:.1}]){
-   vi.mocked(aiRouterFetch).mockResolvedValue(new Response(JSON.stringify(data)));
+   vi.mocked(openRouterMediaFetch).mockResolvedValue(new Response(JSON.stringify(data)));
    await expect(assertPilotReady(id)).rejects.toMatchObject({status:503});
   }
-  vi.mocked(aiRouterFetch).mockResolvedValue(new Response(JSON.stringify({ready:true,providerLimitUsd:.1,workerLimitUsd:.1})));
+  vi.mocked(openRouterMediaFetch).mockResolvedValue(new Response(JSON.stringify({ready:true,providerLimitUsd:.1,workerLimitUsd:.1})));
   await expect(assertPilotReady(id)).resolves.toBeUndefined();
  });
 });

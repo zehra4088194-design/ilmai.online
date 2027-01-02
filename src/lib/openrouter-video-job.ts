@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { adminClient } from '@/lib/supabase/admin';
 import { HttpError, json } from '@/lib/http';
 import { assertStorageConfigured } from '@/lib/storage/b2';
-import { aiRouterFetch } from '@/lib/ai-router';
+import { openRouterMediaFetch } from '@/lib/openrouter-direct';
 import { mediaRejection } from './media-diagnostics';
 import { allowedMediaModel, mediaChargePolicy, openRouterVideos, configuredMediaIds, requireMediaQuote, type OpenRouterVideo } from './openrouter-media';
 import { actualMediaCharge, videoUsd, type MediaQuote } from './openrouter-media-pricing';
@@ -74,7 +74,7 @@ export async function submitPendingVideo(job:Record<string,unknown>,userId:strin
   const quoteMicros=Math.ceil(Number(object(config.quote).maxUsd)*1e6-1e-8);
   if(!Number.isSafeInteger(quoteMicros)||quoteMicros<=0)throw new HttpError(503,'Missing immutable video price quote');
   let response:Response;
-  try{response=await aiRouterFetch({userId,path:'/v1/videos?ilm_idempotency='+id+'&ilm_media_quote_micros='+quoteMicros,method:'POST',body:config.payload,signal:AbortSignal.timeout(45000)})}
+  try{response=await openRouterMediaFetch({userId,reservationId:id,path:'/v1/videos?ilm_idempotency='+id+'&ilm_media_quote_micros='+quoteMicros,method:'POST',body:config.payload,signal:AbortSignal.timeout(45000)})}
   catch{return json({job,status:'queued',duplicate:true},{status:202,headers:{'Cache-Control':'private, no-store'}})}
   if(!response.ok) {
     // 409 and 5xx may hide accepted jobs: leave the protected hold in place.

@@ -1,6 +1,6 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 const io=vi.hoisted(()=>({fetch:vi.fn(),requireAdmin:vi.fn(),update:vi.fn(),flags:vi.fn()}));
-vi.mock('@/lib/ai-router',()=>({aiRouterFetch:io.fetch}));
+vi.mock('@/lib/openrouter-direct',()=>({openRouterMediaFetch:io.fetch}));
 vi.mock('@/lib/auth',()=>({requireAdminApi:io.requireAdmin}));
 vi.mock('next/cache',()=>({revalidateTag:vi.fn()}));
 vi.mock('@/lib/supabase/admin',()=>({walletDb:vi.fn(),adminClient:()=>({from:()=>({

@@ -1,6 +1,6 @@
 import 'server-only';
 import { HttpError } from './http';
-import { aiRouterFetch } from './ai-router';
+import { openRouterMediaFetch } from './openrouter-direct';
 
 /** No upstream message, signed URL, request headers, prompts or keys leave this
  * boundary. Only bounded, enumerated classifications and numeric status are used. */
@@ -32,7 +32,7 @@ export async function mediaRejection(response:Response, kind:'image'|'video') {
   else if(status===403){code='media_provider_policy';message='The media provider refused the request under its access or routing policy. No credits were charged.';http=403}
   else if(status===404){code='media_provider_route';message='The selected model or approved provider route is unavailable. No credits were charged.'}
   else if([400,422].includes(status)){code='media_provider_parameters';message='The approved provider rejected the model request or its options. No credits were charged.'}
-  // This is the signed Worker's own fail-closed reason. Keep it server-side,
+  // This is the server transport’s own fail-closed reason. Keep it server-side,
   // never in the user-visible HttpError. Unknown values must not be retained.
   const reason=status===403&&exact==='Media key needs an approved daily spending limit'
     ? MEDIA_HEALTH_REASONS.find(v=>v===root.reason&&v!=='ready'&&v!=='health_unreachable'&&v!=='diagnostic_unavailable'):undefined;
@@ -47,7 +47,7 @@ export type MediaHealth={status:'ready'|'not-ready'|'unreachable';reason:MediaHe
 export async function readMediaHealth(userId:string):Promise<MediaHealth>{
   const fallback:MediaHealth={status:'unreachable',reason:'health_unreachable',workerLimitUsd:null,providerLimitUsd:null,providerRemainingUsd:null,providerReset:'unknown',providerStatus:null};
   try{
-    const r=await aiRouterFetch({userId,path:'/providers/media-health',method:'GET',signal:AbortSignal.timeout(12000)});
+    const r=await openRouterMediaFetch({userId,path:'/providers/media-health',method:'GET',signal:AbortSignal.timeout(12000)});
     if(!r.ok)return fallback;
     const d=await r.json();
     const positive=(v:unknown,max:number)=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=max?v:null;

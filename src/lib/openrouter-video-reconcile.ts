@@ -2,7 +2,7 @@ import 'server-only';
 import { adminClient } from '@/lib/supabase/admin';
 import { HttpError } from '@/lib/http';
 import { deleteObject } from '@/lib/storage/b2';
-import { transferPicsartAsset } from '@/lib/picsart-models';
+import { transferOpenRouterVideo } from './openrouter-direct-transfer';
 import { orMediaJson } from '@/lib/openrouter-media';
 import { heartbeatVideo, openRouterVideoJobId, openRouterVideoUsage, submitPendingVideo } from './openrouter-video-job';
 
@@ -77,7 +77,7 @@ export async function reconcileOpenRouterVideo(job:Record<string,unknown>) {
   try {
     const content='https://openrouter.ai/api/v1/videos/'+job.provider_job_id+'/content?index=0';
     if(!Array.isArray(provider.unsigned_urls)||!provider.unsigned_urls.includes(content))throw new HttpError(502,'Provider returned no trusted video content');
-    const downloaded=await transferPicsartAsset(userId,content,150*1024*1024,'video','openrouter');
+    const downloaded=await transferOpenRouterVideo(userId,content,150*1024*1024);
     const inserted=await db.from('media_assets').insert({user_id:userId,kind:'video',storage_key:downloaded.storageKey,mime:downloaded.mime,size_bytes:downloaded.sizeBytes,prompt:job.prompt,model:job.model,status:'pending',meta:{video_job_id:id,provider:'openrouter',provider_job_id:job.provider_job_id,provider_usage:received}}).select('id').single();
     if(inserted.error)throw inserted.error; // write outcome could be uncertain
     const stored=await db.from('video_jobs').update({status:'storing',media_asset_id:inserted.data.id,updated_at:new Date().toISOString()}).eq('id',id).eq('user_id',userId).eq('status','downloading').select('id').maybeSingle();

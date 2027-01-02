@@ -3,7 +3,7 @@ const io=vi.hoisted(()=>({
   fetch:vi.fn(),reserve:vi.fn(),release:vi.fn(),rpc:vi.fn(),record:vi.fn(),asset:vi.fn(),put:vi.fn(),
   modelsImage:vi.fn(),modelsVideo:vi.fn(),flags:vi.fn(),balance:vi.fn(),insertJob:vi.fn(),updateJob:vi.fn(),
 }));
-vi.mock('@/lib/ai-router',()=>({aiRouterFetch:io.fetch}));
+vi.mock('@/lib/openrouter-direct',()=>({openRouterMediaFetch:io.fetch}));
 vi.mock('@/lib/generations',()=>({reserveGeneration:io.reserve,releaseGeneration:io.release}));
 vi.mock('@/lib/attachments',()=>({validateAttachments:vi.fn(async()=>[])}));
 vi.mock('@/lib/storage/b2',()=>({assertStorageConfigured:vi.fn(),signedDownloadUrl:vi.fn(async()=> 'https://fixture.invalid/private'),putObject:io.put}));
